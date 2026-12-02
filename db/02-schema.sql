@@ -321,7 +321,10 @@ BEGIN
   END IF;
   RETURN QUERY
     SELECT l.* FROM public.activity_logs l
-     WHERE (NULLIF(BTRIM(p_user), '') IS NULL OR COALESCE(l.performed_by, l.tech, l.holder, '') ILIKE '%' || BTRIM(p_user) || '%')
+     WHERE (NULLIF(BTRIM(p_user), '') IS NULL
+       OR l.performed_by ILIKE '%' || BTRIM(p_user) || '%'
+       OR l.tech ILIKE '%' || BTRIM(p_user) || '%'
+       OR l.holder ILIKE '%' || BTRIM(p_user) || '%')
        AND (p_date_from IS NULL OR COALESCE(l.timestamp, l.created_at) >= (p_date_from::timestamp AT TIME ZONE 'Africa/Johannesburg'))
        AND (p_date_to IS NULL OR COALESCE(l.timestamp, l.created_at) < ((p_date_to + 1)::timestamp AT TIME ZONE 'Africa/Johannesburg'))
        AND (NULLIF(BTRIM(p_action), '') IS NULL OR CASE UPPER(BTRIM(p_action))

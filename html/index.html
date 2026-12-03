@@ -1145,6 +1145,9 @@
           <button type="button" data-technical-category="Busbar Current Chart" aria-pressed="false" aria-controls="technical-data-results" onclick="loadTechnicalData(this.dataset.technicalCategory)" class="flex min-h-14 items-center gap-3 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-3 text-left text-sm font-semibold text-white hover:bg-zinc-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400">
             <i class="fa-solid fa-table-list shrink-0 text-sky-400" aria-hidden="true"></i><span>Busbar Current Chart</span>
           </button>
+          <button type="button" data-technical-category="Generator Current Chart" aria-pressed="false" aria-controls="technical-data-results" onclick="loadTechnicalData(this.dataset.technicalCategory)" class="flex min-h-14 items-center gap-3 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-3 text-left text-sm font-semibold text-white hover:bg-zinc-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400">
+            <i class="fa-solid fa-charging-station shrink-0 text-amber-400" aria-hidden="true"></i><span>Generator Current Chart</span>
+          </button>
           <button type="button" data-technical-category="Volt Drop Calculator" aria-pressed="false" aria-controls="technical-data-results" onclick="loadTechnicalData(this.dataset.technicalCategory)" class="flex min-h-14 items-center gap-3 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-3 text-left text-sm font-semibold text-white hover:bg-zinc-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400">
             <i class="fa-solid fa-calculator shrink-0 text-emerald-400" aria-hidden="true"></i><span>Volt Drop Calculator</span>
           </button>
@@ -1252,6 +1255,74 @@
             <div class="flex flex-wrap gap-x-4 gap-y-2 text-xs font-medium text-sky-300">
               <a href="https://www.celsamessgerate-spain.com/wp-content/uploads/2021/07/CATALOGUE-CELSA-ESPA%C3%91A-2021.pdf" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2 hover:text-sky-200">CELSA dimensions and ratings (PDF)</a>
               <a href="https://druseidt.de/wp-content/uploads/2025/05/K_02_EN.pdf" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2 hover:text-sky-200">Druseidt ratings and mounting conditions (PDF)</a>
+            </div>
+          </section>
+          <section id="generator-current-chart" data-technical-chart="Generator Current Chart" aria-labelledby="generator-current-chart-title" hidden class="technical-current-chart space-y-4">
+            <div>
+              <h3 id="generator-current-chart-title" class="text-base font-bold text-white"><i class="fa-solid fa-charging-station mr-2 text-amber-400" aria-hidden="true"></i>Generator Current Ratings</h3>
+              <p class="mt-1 text-sm text-zinc-400">Full-load current at 50 Hz. Active power uses a power factor of 0.8.</p>
+            </div>
+            <div class="space-y-2">
+              <h4 id="generator-three-phase-title" class="text-sm font-bold text-white">Three-phase · 400 V line-to-line</h4>
+              <p class="text-xs text-zinc-400">I = kVA × 1000 / (√3 × 400)</p>
+              <div class="overflow-x-auto rounded-xl border border-zinc-800 bg-[#111113]">
+                <table aria-labelledby="generator-three-phase-title" aria-describedby="generator-current-notes" class="w-full table-fixed text-center text-xs leading-tight sm:text-sm">
+                  <thead class="bg-zinc-950 text-zinc-300">
+                    <tr><th scope="col">Rating<br>(kVA)</th><th scope="col">Power<br>(kW)</th><th scope="col">Current<br>(A)</th><th scope="col">Breaker<br>reference (A)</th></tr>
+                  </thead>
+                  <tbody class="divide-y divide-zinc-800">
+                    <tr><th scope="row">15</th><td>12</td><td>21.7</td><td>25</td></tr>
+                    <tr><th scope="row">20</th><td>16</td><td>28.9</td><td>32</td></tr>
+                    <tr><th scope="row">25</th><td>20</td><td>36.1</td><td>40</td></tr>
+                    <tr><th scope="row">30</th><td>24</td><td>43.3</td><td>50</td></tr>
+                    <tr><th scope="row">40</th><td>32</td><td>57.7</td><td>63</td></tr>
+                    <tr><th scope="row">50</th><td>40</td><td>72.2</td><td>80</td></tr>
+                    <tr><th scope="row">60</th><td>48</td><td>86.6</td><td>100</td></tr>
+                    <tr><th scope="row">80</th><td>64</td><td>115.5</td><td>125</td></tr>
+                    <tr><th scope="row">100</th><td>80</td><td>144.3</td><td>160</td></tr>
+                    <tr><th scope="row">125</th><td>100</td><td>180.4</td><td>200</td></tr>
+                    <tr><th scope="row">150</th><td>120</td><td>216.5</td><td>250</td></tr>
+                    <tr><th scope="row">180</th><td>144</td><td>259.8</td><td class="text-amber-300">250 / 300 †</td></tr>
+                    <tr><th scope="row">200</th><td>160</td><td>288.7</td><td>300 / 315</td></tr>
+                    <tr><th scope="row">250</th><td>200</td><td>360.8</td><td>400</td></tr>
+                    <tr><th scope="row">300</th><td>240</td><td>433.0</td><td>450 / 500</td></tr>
+                    <tr><th scope="row">350</th><td>280</td><td>505.2</td><td class="text-amber-300">500 / 630 †</td></tr>
+                    <tr><th scope="row">400</th><td>320</td><td>577.4</td><td>630</td></tr>
+                    <tr><th scope="row">500</th><td>400</td><td>721.7</td><td>800</td></tr>
+                    <tr><th scope="row">630</th><td>504</td><td>909.3</td><td>1000</td></tr>
+                    <tr><th scope="row">650</th><td>520</td><td>938.2</td><td>1000</td></tr>
+                    <tr><th scope="row">800</th><td>640</td><td>1154.7</td><td>1250</td></tr>
+                    <tr><th scope="row">1000</th><td>800</td><td>1443.4</td><td>1600</td></tr>
+                    <tr><th scope="row">1250</th><td>1000</td><td>1804.2</td><td>2000</td></tr>
+                    <tr><th scope="row">1500</th><td>1200</td><td>2165.1</td><td>2500</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div class="space-y-2">
+              <h4 id="generator-single-phase-title" class="text-sm font-bold text-white">Single-phase · 230 V line-to-neutral</h4>
+              <p class="text-xs text-zinc-400">I = kVA × 1000 / 230</p>
+              <div class="overflow-x-auto rounded-xl border border-zinc-800 bg-[#111113]">
+                <table aria-labelledby="generator-single-phase-title" aria-describedby="generator-current-notes" class="w-full table-fixed text-center text-xs leading-tight sm:text-sm">
+                  <thead class="bg-zinc-950 text-zinc-300">
+                    <tr><th scope="col">Rating<br>(kVA)</th><th scope="col">Power<br>(kW)</th><th scope="col">Current<br>(A)</th><th scope="col">Breaker<br>reference (A)</th></tr>
+                  </thead>
+                  <tbody class="divide-y divide-zinc-800">
+                    <tr><th scope="row">10</th><td>8</td><td>43.5</td><td>45 / 50</td></tr>
+                    <tr><th scope="row">15</th><td>12</td><td>65.2</td><td class="text-amber-300">63 / 70 †</td></tr>
+                    <tr><th scope="row">20</th><td>16</td><td>87.0</td><td>100</td></tr>
+                    <tr><th scope="row">25</th><td>20</td><td>108.7</td><td>125</td></tr>
+                    <tr><th scope="row">30</th><td>24</td><td>130.4</td><td>150</td></tr>
+                    <tr><th scope="row">40</th><td>32</td><td>173.9</td><td>200</td></tr>
+                    <tr><th scope="row">50</th><td>40</td><td>217.4</td><td>250</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div id="generator-current-notes" class="space-y-2 text-xs leading-relaxed text-zinc-400">
+              <p>kVA determines alternator current capacity. At 0.8 power factor, active power is kW = kVA × 0.8.</p>
+              <p>Breaker references are reproduced from the supplied Generator Current Rating Reference Chart. † Includes a breaker option below the listed full-load current.</p>
+              <p>Confirm breaker ratings, trip settings and breaking capacity for the generator and installation. <a href="https://library.e.abb.com/public/f6dcc558e1cfaff8c12577880030680e/1SDC200006D0207.pdf#page=162" target="_blank" rel="noopener noreferrer" class="text-sky-300 underline underline-offset-2">ABB generator protection selection guide</a></p>
             </div>
           </section>
           <section id="useful-formulas" data-technical-chart="Useful Formulas" aria-labelledby="useful-formulas-title" hidden class="space-y-3">

@@ -97,6 +97,8 @@
       background-color: #522533;
     }
 
+    #mobile-tab-nav[hidden] { display: none; }
+
     #mobile-tab-nav > button {
       flex: 1 1 0;
       min-width: 0;
@@ -210,7 +212,7 @@
     }
   </style>
 </head>
-<body class="bg-[#111113] text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-[#C41E3A] selection:text-white pb-20 md:pb-8">
+<body class="bg-[#111113] text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-[#C41E3A] selection:text-white pb-8">
 
   <!-- STAFF SIGN-IN AUTHENTICATION GATE OVERLAY -->
   <div id="auth-gate-overlay" class="fixed inset-0 z-50 bg-[#111113] flex flex-col items-center justify-center p-4 overflow-y-auto">
@@ -1406,7 +1408,7 @@
   </main>
 
   <!-- MOBILE BOTTOM NAVIGATION -->
-  <nav id="mobile-tab-nav" aria-label="Mobile navigation" class="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#18181B]/95 backdrop-blur-md border-t border-zinc-800 px-2 py-2 flex items-center justify-between gap-1">
+  <nav id="mobile-tab-nav" hidden aria-label="Mobile navigation" class="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#18181B]/95 backdrop-blur-md border-t border-zinc-800 px-2 py-2 flex items-center justify-between gap-1">
     <button onclick="switchTab('jobcards')" id="mob-nav-jobcards" class="flex flex-col items-center gap-1 text-zinc-400 hover:text-white font-medium text-[10px] min-w-0">
       <i class="fa-solid fa-file-signature text-lg"></i>
       <span>Job Card</span>

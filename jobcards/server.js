@@ -67,6 +67,7 @@ function createPdf(data, signer, signatures, jobCardNumber) {
     const company = data.company || 'SINABO';
     const contracting = company === contractingCompany;
     const utility = company !== 'SINABO';
+    const refuel = !utility && data.serviceType === 'Refuel';
     const companyName = contracting ? 'Sinabo Contracting' : company;
     const title = jobCardNumber ? `${companyName} Job Card ${jobCardNumber}` : `${companyName} Job Card`;
     const doc = new PDFDocument({ size: 'A4', margin: 16, info: { Title: title, Author: signer } });
@@ -232,7 +233,8 @@ function createPdf(data, signer, signatures, jobCardNumber) {
       y = grid([
         ['Job No.', data.jobNo || data.unitRef], ['Date', data.date], ['Service Schedule No.', data.serviceScheduleNo],
         ['Customer', data.customer], ['Order number', data.orderNo], ['Site', data.site],
-        ['Hour metre', data.hourMetre], ['Engine type', data.engineType], ['Alternator type', data.alternatorType]
+        ['Hour metre', data.hourMetre], ['Engine type', data.engineType], ['Alternator type', data.alternatorType],
+        ...(refuel ? [['Diesel Filled (litres)', data.dieselFilled]] : [])
       ], 3, y, 24) + 4;
       y = heading('Personnel on site', y);
       block('Personnel', people.join(', ') || 'None recorded', left, y, width, 28, 2, 6, 1500);
@@ -241,10 +243,10 @@ function createPdf(data, signer, signatures, jobCardNumber) {
       const checkRows = checks.map(r => [r.label, r.result, r.notes]);
       const readingRows = readings.map(r => [r.label, r.unit ? (r.value || '') + ' ' + r.unit : r.value, r.notes]);
       const pair = (a, b, at) => Math.max(table(a.title, a.headers, a.rows, left, at, tw, a.ratios), table(b.title, b.headers, b.rows, left + tw + gap, at, tw, b.ratios));
-      y = pair({ title: 'Generator checks', headers: ['Check', 'Result', 'Notes'], rows: checkRows, ratios: [0.43, 0.21, 0.36] },
+      if (!refuel) y = pair({ title: 'Generator checks', headers: ['Check', 'Result', 'Notes'], rows: checkRows, ratios: [0.43, 0.21, 0.36] },
         { title: 'Alternator and generator readings', headers: ['Reading', 'Value', 'Notes'], rows: readingRows, ratios: [0.48, 0.2, 0.32] }, y) + 5;
-      const testRows = tests.map(r => [r.label, r.unit ? (r.result || '') + ' ' + r.unit : r.result, r.notes]);
-      y = pair({ title: 'Run engine and control panel tests', headers: ['Test', 'Result', 'Notes'], rows: testRows, ratios: [0.5, 0.2, 0.3] },
+      const testRows = (refuel ? controlTests : tests).map(r => [r.label, r.unit ? (r.result || '') + ' ' + r.unit : r.result, r.notes]);
+      y = pair({ title: refuel ? 'Control panel tests' : 'Run engine and control panel tests', headers: ['Test', 'Result', 'Notes'], rows: testRows, ratios: [0.5, 0.2, 0.3] },
         { title: 'Parts / consumables supplied', headers: ['Item', 'Qty', 'Notes'], rows: parts.map(r => [r.item, r.quantity, r.notes]), ratios: [0.52, 0.16, 0.32] }, y) + 5;
       y = grid([
         ['Travel time', travelTime],

@@ -1016,16 +1016,18 @@
               <label class="text-[11px] text-zinc-400">Date *<input id="jc-date" required type="date" onclick="openJobCardDatePicker(this)" class="jobcard-input jobcard-date" /></label>
               <label class="text-[11px] text-zinc-400">Service Schedule No. *<input id="jc-schedule" required maxlength="40" class="jobcard-input" autocomplete="off" /></label>
               <label class="text-[11px] text-zinc-400">Service type
-                <select id="jc-service-type" class="jobcard-input">
+                <select id="jc-service-type" onchange="updateSinaboServiceType()" class="jobcard-input">
                   <option value="">Select service type</option>
                   <option value="Major Service">Major Service</option>
                   <option value="Minor Service">Minor Service</option>
                   <option value="Breakdown">Breakdown</option>
+                  <option value="Refuel">Refuel</option>
                 </select>
               </label>
               <label class="text-[11px] text-zinc-400">Customer *<input id="jc-customer" required maxlength="200" class="jobcard-input" autocomplete="organization" /></label>
               <label class="text-[11px] text-zinc-400">Order No.<input id="jc-order-no" maxlength="100" class="jobcard-input" /></label>
               <label class="text-[11px] text-zinc-400">Site *<input id="jc-site" required maxlength="200" class="jobcard-input" /></label>
+              <label id="jc-diesel-filled-field" class="hidden text-[11px] text-zinc-400">Diesel Filled (litres)<input id="jc-diesel-filled" type="number" min="0" step="any" disabled class="jobcard-input" /></label>
               <label class="text-[11px] text-zinc-400">Hour metre<input id="jc-hour-metre" maxlength="80" class="jobcard-input" /></label>
               <label class="text-[11px] text-zinc-400">Engine type<input id="jc-engine-type" maxlength="120" class="jobcard-input" /></label>
               <label class="text-[11px] text-zinc-400">Alternator type<input id="jc-alternator-type" maxlength="120" class="jobcard-input" /></label>
@@ -3505,6 +3507,16 @@
       try { input.showPicker(); } catch (error) { /* Keep the browser's native date input fallback. */ }
     }
 
+    function updateSinaboServiceType() {
+      const sinabo = document.getElementById('jobcard-company').value === 'SINABO';
+      const refuel = sinabo && document.getElementById('jc-service-type').value === 'Refuel';
+      ['sinabo-generator-checks-section', 'sinabo-generator-readings-section', 'sinabo-run-tests'].forEach(id => {
+        document.getElementById(id).closest('.rounded-xl').classList.toggle('hidden', !sinabo || refuel);
+      });
+      document.getElementById('jc-diesel-filled-field').classList.toggle('hidden', !refuel);
+      document.getElementById('jc-diesel-filled').disabled = !refuel;
+    }
+
     function selectJobCardCompany(company) {
       const selected = Object.hasOwn(JOB_CARD_COMPANY_LABELS, company) ? company : 'SINABO';
       document.getElementById('jobcard-company').value = selected;
@@ -3516,6 +3528,7 @@
       document.getElementById('uss-jobcard-fields')?.classList.toggle('hidden', !utility);
       document.getElementById('uss-travel-details')?.classList.toggle('hidden', !utility);
       ['sinabo-generator-details','sinabo-generator-checks-section','sinabo-generator-readings-section','sinabo-personnel','sinabo-run-tests','sinabo-control-tests','sinabo-parts'].forEach(id => document.getElementById(id)?.closest('.rounded-xl')?.classList.toggle('hidden', utility));
+      updateSinaboServiceType();
       for (const code of Object.keys(JOB_CARD_COMPANY_LABELS)) {
         const button = document.getElementById(`jobcard-company-${code.toLowerCase()}`);
         if (!button) continue;
@@ -3570,7 +3583,7 @@
         .filter((name, index, names) => names.findIndex(item => item.toLowerCase() === name.toLowerCase()) === index);
       return {
         clientId: activeJobCardDraftId || newJobCardId(), company: 'SINABO', serviceScheduleNo: value('jc-schedule'), date: value('jc-date'),
-        jobNo: value('jc-unit-ref'), serviceType: value('jc-service-type'), customer: value('jc-customer'), orderNo: value('jc-order-no'), site: value('jc-site'),
+        jobNo: value('jc-unit-ref'), serviceType: value('jc-service-type'), dieselFilled: value('jc-service-type') === 'Refuel' ? value('jc-diesel-filled') : '', customer: value('jc-customer'), orderNo: value('jc-order-no'), site: value('jc-site'),
         hourMetre: value('jc-hour-metre'), engineType: value('jc-engine-type'), alternatorType: value('jc-alternator-type'),
         checks, readings, runTests: collectTests(SINABO_RUN_TESTS, 'jc-run'), controlTests: collectTests(SINABO_CONTROL_TESTS, 'jc-control'),
         parts, personnel, ...travel,
@@ -3765,8 +3778,9 @@
         const ussPersonnel = document.getElementById('uss-personnel'); ussPersonnel.innerHTML = ''; (data.personnel?.length ? data.personnel : ['']).forEach(name => addJobCardPersonnelRow(name, 'uss-personnel'));
         const billing = document.querySelector(`input[name="uss-billing"][value="${data.billing}"]`); if (billing) billing.checked = true;
       }
-      const map = { 'jc-schedule': 'serviceScheduleNo', 'jc-date': 'date', 'jc-unit-ref': 'jobNo', 'jc-service-type': 'serviceType', 'jc-customer': 'customer', 'jc-order-no': 'orderNo', 'jc-site': 'site', 'jc-hour-metre': 'hourMetre', 'jc-engine-type': 'engineType', 'jc-alternator-type': 'alternatorType', 'jc-kilometres': 'kilometres', 'jc-remarks': 'remarks', 'jc-customer-rep': 'customerRepName' };
+      const map = { 'jc-schedule': 'serviceScheduleNo', 'jc-date': 'date', 'jc-unit-ref': 'jobNo', 'jc-service-type': 'serviceType', 'jc-diesel-filled': 'dieselFilled', 'jc-customer': 'customer', 'jc-order-no': 'orderNo', 'jc-site': 'site', 'jc-hour-metre': 'hourMetre', 'jc-engine-type': 'engineType', 'jc-alternator-type': 'alternatorType', 'jc-kilometres': 'kilometres', 'jc-remarks': 'remarks', 'jc-customer-rep': 'customerRepName' };
       Object.entries(map).forEach(([id, key]) => { const el = document.getElementById(id); if (el) el.value = data[key] || (key === 'jobNo' ? data.unitRef : '') || ''; });
+      updateSinaboServiceType();
       restoreJobCardTravel(data);
       SINABO_READING_ITEMS.forEach((_, i) => {
         const reading = document.getElementById(`jc-reading-${i}`);

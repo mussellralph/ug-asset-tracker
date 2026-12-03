@@ -258,7 +258,7 @@
             </label>
             <span id="login-role-preview" class="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-800 text-zinc-400">Select user</span>
           </div>
-          <input type="password" id="login-pin-input" required maxlength="4" inputmode="numeric" autocomplete="off" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 4)" placeholder="••••" class="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-4 py-3 text-center text-2xl font-mono tracking-[0.6em] text-white placeholder-zinc-600 focus:outline-none focus:border-[#C41E3A] relative z-10" />
+          <input type="password" id="login-pin-input" readonly required maxlength="4" inputmode="none" autocomplete="off" oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 4)" placeholder="••••" class="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-4 py-3 text-center text-2xl font-mono tracking-[0.6em] text-white placeholder-zinc-600 focus:outline-none focus:border-[#C41E3A] relative z-10" />
         </div>
 
         <!-- Quick PIN Keypad for Mobile Touch Convenience -->
@@ -2099,6 +2099,17 @@
     const AUDIT_TRAIL_PAGE_SIZE = 100;
     sessionStorage.removeItem('ug_active_user_v4');
 
+    function configureLoginPinInput() {
+      const input = document.getElementById('login-pin-input');
+      const touchInput = window.matchMedia('(pointer: coarse)');
+      const update = () => {
+        input.readOnly = touchInput.matches;
+        input.inputMode = touchInput.matches ? 'none' : 'numeric';
+      };
+      update();
+      touchInput.addEventListener('change', update);
+    }
+
     function appendPinDigit(digit) {
       const input = document.getElementById('login-pin-input');
       if (!input) return;
@@ -2106,7 +2117,6 @@
       if (currentVal.length < 4) {
         input.value = currentVal + String(digit);
       }
-      input.focus();
     }
     window.appendPinDigit = appendPinDigit;
 
@@ -2114,7 +2124,6 @@
       const input = document.getElementById('login-pin-input');
       if (input) {
         input.value = '';
-        input.focus();
       }
     }
     window.clearPinDigits = clearPinDigits;
@@ -5684,6 +5693,7 @@
 
     // INITIALIZE APPLICATION ON LOAD
     window.addEventListener('DOMContentLoaded', () => {
+      configureLoginPinInput();
       // Keep focused or scrolled-to content below the sticky header.
       const appHeader = document.getElementById('app-header');
       const updateScrollPadding = () => {

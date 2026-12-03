@@ -3652,8 +3652,18 @@
       const target = document.getElementById('jobcard-log-list');
       const badge = document.getElementById('jobcard-queue-badge');
       if (!target) return;
+      const token = sessionToken;
+      const owner = currentUser?.name;
       let local = [];
-      try { local = await readLocalJobCards(); } catch (error) { target.innerHTML = `<div class="text-xs text-rose-300">${escapeJobCardHtml(error.message)}</div>`; return; }
+      try {
+        local = await readLocalJobCards();
+      } catch (error) {
+        if (!remoteRecords.length && token === sessionToken && owner === currentUser?.name) {
+          target.textContent = error.message;
+          return;
+        }
+      }
+      if (token !== sessionToken || owner !== currentUser?.name) return;
       local = local.filter(item => (item.data?.servicemanName || item.servicemanName) === currentUser?.name);
       const merged = new Map(local.map(item => [item.clientId, item]));
       remoteRecords.forEach(item => {
@@ -3676,23 +3686,51 @@
         const when = escapeJobCardHtml(new Date(item.updatedAt || item.submittedAt || Date.now()).toLocaleString());
         const action = item.status === 'draft' ? `<button type="button" onclick="resumeJobCardDraft('${escapeJobCardHtml(item.clientId)}')" class="shrink-0 px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-200 text-[11px] font-semibold">Resume draft</button>`
           : item.status === 'queued' ? `<button type="button" onclick="flushJobCardQueue()" class="shrink-0 px-3 py-1.5 rounded-lg bg-sky-500/15 text-sky-200 text-[11px] font-semibold">Try upload</button>`
-          : `<span class="text-[10px] text-zinc-500 break-all">${escapeJobCardHtml(item.fileName || '')}</span>`;
+          : `<span class="text-[10px] text-zinc-500 break-all">${escapeJobCardHtml(item.fileName || '')}</span>
+             ${item.status === 'uploaded' && item.id ? `<button type="button" data-id="${escapeJobCardHtml(item.id)}" data-filename="${escapeJobCardHtml(item.fileName || 'job-card.pdf')}" onclick="downloadJobCard(this)" class="shrink-0 px-3 py-2 rounded-lg bg-emerald-500/15 text-emerald-200 text-xs font-semibold disabled:opacity-50"><i class="fa-solid fa-file-arrow-down mr-1" aria-hidden="true"></i> Download PDF</button>` : ''}`;
         return `<article class="min-w-0 rounded-xl border border-zinc-800 bg-zinc-950/50 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="min-w-0 space-y-1"><div class="flex flex-wrap items-center gap-2"><span class="font-mono font-bold text-sm text-white break-all">${jobCardNumber || schedule}</span><span class="text-[10px] text-zinc-500">${company}</span><span class="px-2 py-1 rounded-full border text-[10px] font-bold ${info.style}">${info.label}</span></div><div class="text-xs text-zinc-300 break-words">${customer}${jobCardNumber && jobReference ? ` · Job No. ${jobReference}` : ''}</div><div class="text-[10px] text-zinc-500">${when}</div></div>
           <div class="flex flex-wrap items-center gap-2">${action}</div></article>`;
       }).join('');
     }
 
+    async function downloadJobCard(button) {
+      const token = sessionToken;
+      if (!token || !navigator.onLine) {
+        showToast('Connect to the server and sign in to download the saved PDF.', 'error');
+        return;
+      }
+      button.disabled = true;
+      try {
+        const query = new URLSearchParams({ id: button.dataset.id });
+        const response = await fetch('/jobcards/api/download?' + query, { headers: { Authorization: 'Bearer ' + token } });
+        if (sessionToken !== token) return;
+        if (response.status === 401) { handleSessionExpired(); return; }
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({}));
+          throw new Error(result.error || 'Could not download the saved PDF.');
+        }
+        if (response.headers.get('Content-Type')?.split(';')[0] !== 'application/pdf') throw new Error('The server did not return a PDF.');
+        const pdf = await response.blob();
+        if (sessionToken === token) saveDownload(pdf, button.dataset.filename);
+      } catch (error) {
+        if (sessionToken === token) showToast(error.message, 'error');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
     async function loadJobCardHistory() {
+      const token = sessionToken;
       let remoteRecords = [];
-      if (sessionToken && SERVER_API_ENABLED) {
+      if (token && SERVER_API_ENABLED) {
         try {
-          const response = await fetch(`${window.location.origin}/jobcards/api/history`, { headers: { Authorization: `Bearer ${sessionToken}` } });
+          const response = await fetch(`${window.location.origin}/jobcards/api/history`, { headers: { Authorization: `Bearer ${token}` } });
           if (response.ok) { const payload = await response.json(); remoteRecords = Array.isArray(payload.records) ? payload.records : []; }
-          else if (response.status === 401) handleSessionExpired();
+          else if (response.status === 401 && token === sessionToken) handleSessionExpired();
         } catch (error) {}
       }
-      await renderJobCardLog(remoteRecords);
+      if (token === sessionToken) await renderJobCardLog(remoteRecords);
     }
 
     async function saveJobCardDraft(showSavedMessage = true) {
@@ -3970,6 +4008,17 @@
       }
     }
 
+    function saveDownload(blob, name) {
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+    }
+
     async function downloadTechnicalData(itemPath, name, button) {
       const token = sessionToken;
       if (!token) return;
@@ -3978,14 +4027,7 @@
         const response = await requestTechnicalData(itemPath, token, true);
         const blob = await response.blob();
         if (token !== sessionToken) return;
-        const objectUrl = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = objectUrl;
-        link.download = name;
-        document.body.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+        saveDownload(blob, name);
       } catch (error) {
         if (token === sessionToken) showToast(error.message, 'error');
       } finally {

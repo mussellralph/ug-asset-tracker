@@ -4,6 +4,7 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = require('node:fs').constants;
 const PDFDocument = require('pdfkit');
 const { Pool } = require('pg');
 const technicalDataHandler = require('./technical-data');
@@ -364,7 +365,42 @@ async function handleSubmit(req, res) {
   }
 }
 
-async function handleHistory(req, res) {
+async function downloadSavedPdf(res, id, submittedBy) {
+  const result = await pool.query(`
+    SELECT ${cardCompanySql} AS company, company AS "storedCompany", file_name AS "fileName"
+      FROM public.job_cards
+     WHERE id = $1 AND submitted_by = $2`, [id, submittedBy]);
+  if (!result.rowCount) return send(res, 404, { error: 'Job card not found in your upload history.' });
+  const { company, storedCompany, fileName } = result.rows[0];
+  const folder = company === contractingCompany && storedCompany === 'SINABO' ? contractingFolder : storedCompany;
+  const unavailable = () => send(res, 404, { error: 'The saved PDF could not be found in the company folder.' });
+  if (!companyNumbering.has(company) || !/^[A-Za-z0-9_-]+\.pdf$/i.test(fileName)) return unavailable();
+
+  try {
+    const target = path.join(await fs.realpath(outputRoot), folder, fileName);
+    if (await fs.realpath(target) !== target) return unavailable();
+    const file = await fs.open(target, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    let pdf;
+    try {
+      if (!(await file.stat()).isFile()) return unavailable();
+      pdf = await file.readFile();
+    } finally {
+      await file.close();
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${fileName}"`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff'
+    });
+    res.end(pdf);
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code)) return unavailable();
+    throw error;
+  }
+}
+
+async function handleHistory(req, res, downloadId = null) {
   const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
   if (!token || token.length > 256) return send(res, 401, { error: 'Please sign in to view your job card history.' });
   try {
@@ -375,6 +411,7 @@ async function handleHistory(req, res) {
        WHERE s.token = $1 AND s.expires_at > NOW() AND a.active IS TRUE
        LIMIT 1`, [token]);
     if (!session.rowCount) return send(res, 401, { error: 'Your sign-in session expired.' });
+    if (downloadId !== null) return await downloadSavedPdf(res, downloadId, session.rows[0].name);
     const result = await pool.query(`
       SELECT id, ${cardCompanySql} AS company, file_name AS "fileName", submitted_by AS "submittedBy",
              customer, service_schedule_no AS "serviceScheduleNo", submitted_at AS "submittedAt",
@@ -387,7 +424,7 @@ async function handleHistory(req, res) {
     send(res, 200, { ok: true, records: result.rows });
   } catch (error) {
     console.error('Job card history failed:', error.message);
-    send(res, 500, { error: 'Could not load job card history.' });
+    send(res, 500, { error: downloadId === null ? 'Could not load job card history.' : 'Could not read the saved job card PDF.' });
   }
 }
 
@@ -397,6 +434,11 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/history') return handleHistory(req, res);
   if (req.method === 'GET') {
     const route = req.url.split('?')[0];
+    if (route === '/download') {
+      const id = new URL(req.url, 'http://localhost').searchParams.get('id');
+      if (!id || id.length > 120) return send(res, 400, { error: 'Job card reference is missing or invalid.' });
+      return handleHistory(req, res, id);
+    }
     if (route === '/technical-data' || route === '/technical-data/download') {
       return handleTechnicalData(req, res, new URL(req.url, 'http://localhost'));
     }

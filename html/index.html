@@ -135,6 +135,22 @@
       text-wrap: balance;
     }
 
+    #desktop-section-nav[hidden], #header-home-btn[hidden], #home-management[hidden], .home-card[hidden] { display: none; }
+    .home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+    @media (min-width: 768px) {
+      .home-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    .home-card {
+      display: flex; flex-direction: column; align-items: stretch; gap: .25rem; min-width: 0;
+      padding: 1rem; border: 1px solid #35353b; border-radius: 1rem;
+      background: #1a1a1e; color: #fafafa; text-align: left; text-wrap: pretty;
+    }
+    .home-card:hover { border-color: #a6354a; background: #222227; }
+    .home-card:focus-visible { outline: 2px solid #fb7185; outline-offset: 3px; }
+    .home-card-top { display: flex; align-items: center; justify-content: space-between; color: #a1a1aa; font-size: .75rem; margin-bottom: 1rem; }
+    .home-card .home-icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: .75rem; font-size: 1.125rem; }
+    .home-description { font-size: .8125rem; line-height: 1.45; color: #b3b3be; }
+
     #technical-data-categories button[aria-pressed="true"] {
       border-color: #38bdf8;
       background-color: #082f49;
@@ -312,6 +328,9 @@
       
       <!-- Right Status, User Badge & Overdue Alarm Pill -->
       <div class="mobile-header-actions flex items-center gap-2">
+        <button type="button" id="header-home-btn" hidden onclick="switchTab('home')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-zinc-900 hover:bg-zinc-800 text-white border border-zinc-700">
+          <i class="fa-solid fa-house" aria-hidden="true"></i> Home
+        </button>
         <button type="button" id="header-server-pill" onclick="handleHeaderSyncClick()" aria-label="Synchronize with the server database" class="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30 transition" title="Click to sync with the server database">
           <span id="header-server-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
           <span id="header-server-text" class="hidden md:inline">Local Mode</span>
@@ -330,7 +349,7 @@
     </div>
   </div>
 
-  <div class="hidden md:block bg-[#111113] px-6 pt-3 pb-2">
+  <div id="desktop-section-nav" hidden class="hidden md:block bg-[#111113] px-6 pt-3 pb-2">
     <nav aria-label="Main navigation" class="desktop-tab-nav mx-auto max-w-[69rem] md:flex items-center gap-2 bg-[#18181B] p-1.5 rounded-xl border border-zinc-800">
       <button onclick="switchTab('jobcards')" id="tab-btn-jobcards" class="flex-1 py-2.5 px-3 rounded-lg font-medium text-sm flex items-center justify-center gap-2 transition duration-150 text-zinc-400 hover:text-white hover:bg-zinc-800/70">
         <i class="fa-solid fa-file-signature text-amber-400"></i> Job Cards
@@ -367,8 +386,61 @@
   <!-- MAIN CONTAINER -->
   <main class="flex-1 max-w-6xl w-full mx-auto p-4 md:p-6 space-y-6">
 
+    <section id="view-home" aria-labelledby="home-title" class="space-y-8">
+      <div>
+        <h1 id="home-title" tabindex="-1" class="text-xl font-bold text-white mb-4">Operations home</h1>
+        <div class="home-grid">
+          <button type="button" class="home-card" onclick="switchTab('jobcards')">
+            <span class="home-card-top" aria-hidden="true"><i class="home-icon fa-solid fa-file-signature bg-amber-400/10 text-amber-400"></i><i class="fa-solid fa-chevron-right"></i></span>
+            <strong>Job Cards</strong>
+            <span class="home-description">Create, sign and submit</span>
+          </button>
+          <button type="button" class="home-card" onclick="switchTab('scan')">
+            <span class="home-card-top" aria-hidden="true"><i class="home-icon fa-solid fa-qrcode bg-rose-400/10 text-rose-400"></i><i class="fa-solid fa-chevron-right"></i></span>
+            <strong>Tools &amp; Assets</strong>
+            <span class="home-description">Scan, allocate and return</span>
+          </button>
+          <button type="button" class="home-card" onclick="switchTab('fleet')">
+            <span class="home-card-top" aria-hidden="true"><i class="home-icon fa-solid fa-truck-pickup bg-sky-400/10 text-sky-400"></i><i class="fa-solid fa-chevron-right"></i></span>
+            <strong>Fleet</strong>
+            <span class="home-description">Vehicles, trips and mileage</span>
+          </button>
+          <button type="button" class="home-card" onclick="switchTab('technical-data')">
+            <span class="home-card-top" aria-hidden="true"><i class="home-icon fa-solid fa-book-open bg-violet-400/10 text-violet-400"></i><i class="fa-solid fa-chevron-right"></i></span>
+            <strong>Technical Data</strong>
+            <span class="home-description">Charts, calculators and formulas</span>
+          </button>
+        </div>
+      </div>
+      <section id="home-management" hidden aria-labelledby="home-management-title">
+        <h2 id="home-management-title" class="text-lg font-bold text-white mb-4">Management</h2>
+        <div class="home-grid">
+          <button type="button" id="home-card-checkouts" hidden class="home-card" onclick="switchTab('checkouts')">
+            <span class="home-card-top" aria-hidden="true"><i class="home-icon fa-solid fa-gauge-high bg-rose-400/10 text-rose-400"></i><i class="fa-solid fa-chevron-right"></i></span>
+            <strong>Manager Dashboard</strong>
+            <span class="home-description">Allocations and overdue tools</span>
+          </button>
+          <button type="button" id="home-card-inventory" hidden class="home-card" onclick="switchTab('inventory')">
+            <span class="home-card-top" aria-hidden="true"><i class="home-icon fa-solid fa-boxes-stacked bg-sky-400/10 text-sky-400"></i><i class="fa-solid fa-chevron-right"></i></span>
+            <strong>Master Asset Register</strong>
+            <span class="home-description">Tool records and availability</span>
+          </button>
+          <button type="button" id="home-card-master" hidden class="home-card" onclick="switchTab('master')">
+            <span class="home-card-top" aria-hidden="true"><i class="home-icon fa-solid fa-user-shield bg-violet-400/10 text-violet-400"></i><i class="fa-solid fa-chevron-right"></i></span>
+            <strong>Master Control</strong>
+            <span class="home-description">Staff, permissions and audit trail</span>
+          </button>
+          <button type="button" id="home-card-golive" hidden class="home-card" onclick="switchTab('golive')">
+            <span class="home-card-top" aria-hidden="true"><i class="home-icon fa-solid fa-cloud-arrow-up bg-emerald-400/10 text-emerald-400"></i><i class="fa-solid fa-chevron-right"></i></span>
+            <strong>Server &amp; Sync</strong>
+            <span class="home-description">Database connection and sync status</span>
+          </button>
+        </div>
+      </section>
+    </section>
+
     <!-- SECTION 1: SCANNER & SIGN OUT/IN VIEW -->
-    <section id="view-scan" class="space-y-6">
+    <section id="view-scan" class="hidden space-y-6">
       
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
         
@@ -2260,6 +2332,7 @@
         const updated = staffAccounts.find(s => s.name === currentUser.name);
         if (updated) {
           currentUser = updated;
+          if (!document.getElementById('view-home').classList.contains('hidden')) updateHomeManagement(managementTabAccess());
           sessionStorage.setItem('ug_active_user_v4', JSON.stringify(currentUser));
         }
       }
@@ -2367,7 +2440,7 @@
       if (pinInputEl) pinInputEl.value = '';
       document.getElementById('auth-gate-overlay').classList.add('hidden');
       applyRoleBasedUI();
-      if (!document.getElementById('view-technical-data').classList.contains('hidden')) loadTechnicalData();
+      switchTab('home');
       showToast(`Signed in as ${currentUser.name} (${currentUser.role})`);
       if (sessionToken) { pullAllFromServer(false); flushJobCardQueue(); }
     }
@@ -2399,7 +2472,7 @@
       banner.classList.remove('hidden');
       banner.classList.add('flex');
       applyRoleBasedUI();
-      switchTab('scan');
+      switchTab('home');
       showToast(`Previewing app as ${roleName}`);
     }
 
@@ -3920,25 +3993,47 @@
       }
     }
 
+    function managementTabAccess() {
+      const perms = getEffectivePermissions();
+      return {
+        checkouts: Boolean(perms.canViewDashboard),
+        inventory: Boolean(perms.canViewDashboard || perms.canEditRegister),
+        master: Boolean(perms.canManagePermissions),
+        golive: currentUser?.role === 'Master Admin' && getEffectiveRoleName() === 'Master Admin'
+      };
+    }
+
+    function updateHomeManagement(access) {
+      for (const [tab, allowed] of Object.entries(access)) {
+        document.getElementById('home-card-' + tab).hidden = !allowed;
+      }
+      document.getElementById('home-management').hidden = !Object.values(access).some(Boolean);
+    }
+
     // NAVIGATION TAB SWITCHING
     function switchTab(tab) {
-      const perms = getEffectivePermissions();
-      if (tab === 'master' && !perms.canManagePermissions) {
+      const access = managementTabAccess();
+      if (tab === 'master' && !access.master) {
         showToast("Master Admin permission required", "error");
         return;
       }
-      if (tab === 'checkouts' && !perms.canViewDashboard) {
+      if (tab === 'checkouts' && !access.checkouts) {
         showToast("Manager or Storeman permission required", "error");
         return;
       }
-      if (tab === 'inventory' && !perms.canViewDashboard && !perms.canEditRegister) {
+      if (tab === 'inventory' && !access.inventory) {
         showToast("Asset register permission required", "error");
         return;
       }
-      if (tab === 'golive' && (currentUser?.role !== 'Master Admin' || getEffectiveRoleName() !== 'Master Admin')) {
+      if (tab === 'golive' && !access.golive) {
         showToast("Master Admin role required", "error");
         return;
       }
+
+      const atHome = tab === 'home';
+      document.getElementById('header-home-btn').hidden = atHome;
+      document.getElementById('desktop-section-nav').hidden = atHome;
+      if (atHome) updateHomeManagement(access);
 
       const moreTabs = ['master', 'golive'];
       const moreLinks = document.getElementById('mobile-more-links');
@@ -3948,15 +4043,11 @@
       document.getElementById('mob-nav-more').classList.toggle('text-[#C41E3A]', moreTabs.includes(tab));
       document.getElementById('mob-nav-more').classList.toggle('text-zinc-400', !moreTabs.includes(tab));
 
-      ['scan', 'checkouts', 'inventory', 'fleet', 'jobcards', 'technical-data', ...moreTabs].forEach(t => {
+      ['home', 'scan', 'checkouts', 'inventory', 'fleet', 'jobcards', 'technical-data', ...moreTabs].forEach(t => {
         const view = document.getElementById(`view-${t}`);
         const btn = document.getElementById(`tab-btn-${t}`);
         const mob = document.getElementById(`mob-nav-${t}`);
-        const isVisible = t === 'checkouts' ? Boolean(perms.canViewDashboard)
-          : t === 'inventory' ? Boolean(perms.canViewDashboard || perms.canEditRegister)
-          : t === 'master' ? Boolean(perms.canManagePermissions)
-          : t === 'golive' ? currentUser?.role === 'Master Admin' && getEffectiveRoleName() === 'Master Admin'
-          : true;
+        const isVisible = access[t] ?? true;
         if (view) view.classList.toggle('hidden', t !== tab);
         if (btn) {
           btn.className = (t === tab
@@ -3978,12 +4069,13 @@
         }
       });
 
+      if (atHome) document.getElementById('home-title').focus({ preventScroll: true });
+      window.scrollTo(0, 0);
       if (tab === 'checkouts') renderCheckoutsList();
       if (tab === 'inventory') renderInventoryTable();
       if (tab === 'fleet') renderFleetAndMileageView();
       if (tab === 'technical-data') {
         loadTechnicalData(technicalDataPath);
-        window.scrollTo(0, 0);
       }
       if (tab === 'jobcards') {
         const servicemanInput = document.getElementById('jc-serviceman');

@@ -1325,6 +1325,36 @@
               <p>Confirm breaker ratings, trip settings and breaking capacity for the generator and installation. <a href="https://library.e.abb.com/public/f6dcc558e1cfaff8c12577880030680e/1SDC200006D0207.pdf#page=162" target="_blank" rel="noopener noreferrer" class="text-sky-300 underline underline-offset-2">ABB generator protection selection guide</a></p>
             </div>
           </section>
+          <section id="volt-drop-calculator" data-technical-chart="Volt Drop Calculator" aria-labelledby="volt-drop-title" hidden class="space-y-4">
+            <div>
+              <h3 id="volt-drop-title" class="text-base font-bold text-white"><i class="fa-solid fa-calculator mr-2 text-emerald-400" aria-hidden="true"></i>Volt Drop Calculator</h3>
+              <p class="mt-1 text-sm text-zinc-400">Use the cable manufacturer's circuit voltage-drop value for the cable and phase arrangement.</p>
+            </div>
+            <form onsubmit="calculateVoltageDrop(event)" oninput="clearVoltageDropResult()" onreset="clearVoltageDropResult()" class="space-y-4">
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label class="text-xs text-zinc-300">Supply voltage (V)<input id="vd-voltage" type="number" required min="0.001" step="any" value="230" class="jobcard-input" /><span class="block mt-1 text-zinc-500">Typically 230 V single-phase or 400 V three-phase.</span></label>
+                <label class="text-xs text-zinc-300">Load current (A)<input id="vd-current" type="number" required min="0" step="any" placeholder="e.g. 32" class="jobcard-input" /></label>
+                <label class="text-xs text-zinc-300">One-way cable length (m)<input id="vd-length" type="number" required min="0" step="any" placeholder="e.g. 50" class="jobcard-input" /></label>
+                <label class="text-xs text-zinc-300">Cable volt-drop value (mV/A/m)<input id="vd-coefficient" type="number" required min="0.001" step="any" placeholder="From the manufacturer's table" aria-describedby="vd-method" class="jobcard-input" /></label>
+              </div>
+              <div class="flex gap-2">
+                <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-500">Calculate</button>
+                <button type="reset" class="rounded-lg bg-zinc-800 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-700">Clear</button>
+              </div>
+            </form>
+            <div id="vd-result" hidden aria-live="polite" aria-atomic="true" class="rounded-xl border border-emerald-900 bg-emerald-950/20 p-4">
+              <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div><p class="text-xs text-zinc-400">Voltage drop</p><output id="vd-volts" class="text-2xl font-bold text-emerald-300"></output></div>
+                <div><p class="text-xs text-zinc-400">Percentage of supply</p><output id="vd-percent" class="text-2xl font-bold text-emerald-300"></output></div>
+              </div>
+            </div>
+            <p id="vd-error" role="alert" hidden class="text-sm text-amber-300"></p>
+            <div id="vd-method" class="space-y-2 text-xs leading-relaxed text-zinc-400">
+              <p>Voltage drop (V) = mV/A/m × current (A) × one-way length (m) ÷ 1000. Percentage = voltage drop ÷ supply voltage × 100.</p>
+              <p>Use a circuit mV/A/m value that already includes the phase arrangement and return path. Enter the one-way route length once. The Cable Current Chart lists three-phase values.</p>
+              <a href="https://www.elandcables.com/the-cable-lab/faqs/faq-what-is-voltage-drop" target="_blank" rel="noopener noreferrer" class="inline-block text-sky-300 underline underline-offset-2">Eland Cables voltage-drop method</a>
+            </div>
+          </section>
           <section id="useful-formulas" data-technical-chart="Useful Formulas" aria-labelledby="useful-formulas-title" hidden class="space-y-3">
             <h3 id="useful-formulas-title" class="text-base font-bold text-white"><i class="fa-solid fa-square-root-variable mr-2 text-violet-400" aria-hidden="true"></i>Electrical Formulas</h3>
             <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -3999,6 +4029,34 @@
 
     // TECHNICAL DATA LIBRARY
     const technicalDataTiles = [...document.querySelectorAll('[data-technical-category]')];
+    function clearVoltageDropResult() {
+      document.getElementById('vd-result').hidden = true;
+      document.getElementById('vd-error').hidden = true;
+    }
+
+    function calculateVoltageDrop(event) {
+      event.preventDefault();
+      clearVoltageDropResult();
+      const [voltage, current, length, coefficient] = ['voltage', 'current', 'length', 'coefficient']
+        .map(field => document.getElementById('vd-' + field).valueAsNumber);
+      const drop = coefficient * current * length / 1000;
+      const percent = drop / voltage * 100;
+      const error = document.getElementById('vd-error');
+      if (![voltage, current, length, coefficient, drop, percent].every(Number.isFinite)
+          || voltage <= 0 || coefficient <= 0 || current < 0 || length < 0) {
+        error.textContent = 'Enter a positive supply voltage and cable value, and a current and length of zero or more.';
+        error.hidden = false;
+        return;
+      }
+      document.getElementById('vd-volts').textContent = drop.toLocaleString(undefined, { maximumFractionDigits: 3 }) + ' V';
+      document.getElementById('vd-percent').textContent = percent.toLocaleString(undefined, { maximumFractionDigits: 3 }) + ' %';
+      document.getElementById('vd-result').hidden = false;
+      if (drop >= voltage) {
+        error.textContent = 'The calculated drop equals or exceeds the supply voltage. Check the inputs.';
+        error.hidden = false;
+      }
+    }
+
     const technicalDataCategories = new Set(technicalDataTiles.map(tile => tile.dataset.technicalCategory));
     const technicalDataCharts = [...document.querySelectorAll('[data-technical-chart]')];
     let technicalDataPath = '';

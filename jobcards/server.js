@@ -54,6 +54,26 @@ function clean(value, limit = 500) {
   return String(value ?? '').trim().slice(0, limit);
 }
 
+function readWorkDays(value = []) {
+  const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const validDate = date => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+    const parsed = new Date(date);
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+  };
+  const minutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const seen = new Set();
+  if (!Array.isArray(value)) throw Object.assign(new Error('Invalid days worked.'), { status: 400 });
+  return value.map(day => {
+    const { date, start, finish } = day || {};
+    if (!validDate(date) || !timePattern.test(start) || !timePattern.test(finish) || start === finish || seen.has(date)) {
+      throw Object.assign(new Error('Enter a unique date and different start and finish times for each day worked.'), { status: 400 });
+    }
+    seen.add(date);
+    return { date, start, finish, minutes: (minutes(finish) - minutes(start) + 1440) % 1440 };
+  }).sort((a, b) => a.date.localeCompare(b.date));
+}
+
 function signatureBuffer(value) {
   const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(value || ''));
   if (!match) throw new Error('Both signatures must be captured before submitting.');
@@ -256,6 +276,25 @@ function createPdf(data, signer, signatures, jobCardNumber) {
       block('Remarks', data.remarks, left, y, width, 34, 3, 6.4, 2000);
       y += 36;
     }
+    const workDays = readWorkDays(data.workDays);
+    if (workDays.length) {
+      const duration = minutes => `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+      const total = workDays.reduce((sum, day) => sum + day.minutes, 0);
+      const rows = workDays.map(day => [day.date, day.start, day.finish, duration(day.minutes)]);
+      rows.push(['Total', `${workDays.length} ${workDays.length === 1 ? 'day' : 'days'}`, '', duration(total)]);
+      const headers = ['Date', 'Start', 'Finish', 'Hours worked'];
+      const bottom = doc.page.height - 16;
+      while (rows.length) {
+        const capacity = Math.floor((bottom - y - 125) / 9.7);
+        if (capacity < Math.min(2, rows.length)) {
+          doc.addPage();
+          y = heading(headingText + ' / Job No. ' + clean(data.jobNo || data.unitRef || data.serviceScheduleNo, 80), 20);
+          continue;
+        }
+        const count = rows.length === capacity + 1 ? capacity - 1 : capacity;
+        y = table('Days worked', headers, rows.splice(0, count), left, y, width, [0.28, 0.24, 0.24, 0.24]) + 5;
+      }
+    }
     y = signBlock(y + 1);
     if (y < doc.page.height - 25) doc.font('Helvetica-Bold').fontSize(6.2).fillColor(muted).text('Thank you for your business.', left, y + 3, { width, align: 'center', lineBreak: false });
     doc.end();
@@ -284,6 +323,7 @@ async function handleSubmit(req, res) {
   let inTransaction = false;
   try {
     const data = await readJson(req);
+    readWorkDays(data.workDays);
     const company = clean(data.company, 20).toUpperCase();
     const numbering = companyNumbering.get(company);
     if (!numbering) return send(res, 400, { error: 'Select a valid company.' });

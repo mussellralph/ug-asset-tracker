@@ -1077,6 +1077,15 @@
             <div id="sinabo-parts" class="space-y-2"></div>
           </div>
 
+          <section class="rounded-xl border border-zinc-800 bg-zinc-950/50 p-3 sm:p-4 space-y-3" aria-labelledby="worked-days-title">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 id="worked-days-title" class="text-xs font-bold uppercase tracking-wider text-amber-300">Days Worked</h3>
+              <button type="button" onclick="addJobCardWorkDay()" class="px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-200 text-xs font-semibold">+ Add day</button>
+            </div>
+            <div id="jc-work-days" oninput="updateJobCardWorkTotal()" class="space-y-2"></div>
+            <output id="jc-work-total" class="block text-sm font-semibold text-zinc-200" aria-live="polite"></output>
+          </section>
+
           <div id="jobcard-travel-notes" class="rounded-xl border border-zinc-800 bg-zinc-950/50 p-3 sm:p-4 space-y-3">
             <h3 class="text-xs font-bold uppercase tracking-wider text-amber-300">Travel and notes</h3>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -3641,6 +3650,7 @@
       document.getElementById('uss-travel-details')?.classList.toggle('hidden', !utility);
       ['sinabo-generator-details','sinabo-generator-checks-section','sinabo-generator-readings-section','sinabo-personnel','sinabo-run-tests','sinabo-control-tests','sinabo-parts'].forEach(id => document.getElementById(id)?.closest('.rounded-xl')?.classList.toggle('hidden', utility));
       updateSinaboServiceType();
+      syncDefaultWorkDate();
       for (const code of Object.keys(JOB_CARD_COMPANY_LABELS)) {
         const button = document.getElementById(`jobcard-company-${code.toLowerCase()}`);
         if (!button) continue;
@@ -3656,6 +3666,69 @@
       document.querySelector('#sinabo-jobcard-form button[type="submit"]')?.classList.toggle('bg-amber-400', true);
     }
 
+    function jobCardWorkDate() {
+      const sinabo = document.getElementById('jobcard-company').value === 'SINABO';
+      return document.getElementById(sinabo ? 'jc-date' : 'uss-date').value;
+    }
+
+    function addJobCardWorkDay(day = {}) {
+      const list = document.getElementById('jc-work-days');
+      const row = document.createElement('div');
+      row.className = 'grid grid-cols-2 sm:grid-cols-4 items-end gap-2 rounded-lg border border-zinc-800 p-2';
+      row.innerHTML = `
+        <label class="col-span-2 sm:col-span-1 min-w-0 text-xs text-zinc-300">Date<input type="date" class="jobcard-input jobcard-date" onclick="openJobCardDatePicker(this)" /></label>
+        <label class="min-w-0 text-xs text-zinc-300">Start<input type="time" class="jobcard-input jobcard-time" /></label>
+        <label class="min-w-0 text-xs text-zinc-300">Finish<input type="time" class="jobcard-input jobcard-time" /></label>
+        <button type="button" class="col-span-2 sm:col-span-1 justify-self-start px-2 py-2 text-xs text-rose-300">Remove day</button>`;
+      const [date, start, finish] = row.querySelectorAll('input');
+      date.value = day.date || '';
+      start.value = day.start || '';
+      finish.value = day.finish || '';
+      row.querySelector('button').onclick = () => {
+        row.remove();
+        if (!list.children.length) restoreJobCardWorkDays();
+        updateJobCardWorkTotal();
+      };
+      list.append(row);
+      updateJobCardWorkTotal();
+    }
+
+    function restoreJobCardWorkDays(days) {
+      const list = document.getElementById('jc-work-days');
+      list.replaceChildren();
+      list.dataset.defaultDate = days?.length ? '' : jobCardWorkDate();
+      for (const day of days?.length ? days : [{date: jobCardWorkDate()}]) addJobCardWorkDay(day);
+    }
+
+    function syncDefaultWorkDate() {
+      const list = document.getElementById('jc-work-days');
+      const [day] = readJobCardWorkDays();
+      if (list.children.length === 1 && !day.start && !day.finish && day.date === list.dataset.defaultDate) {
+        list.querySelector('input').value = jobCardWorkDate();
+        list.dataset.defaultDate = jobCardWorkDate();
+      }
+    }
+
+    function readJobCardWorkDays() {
+      return [...document.getElementById('jc-work-days').children].map(row => {
+        const [date, start, finish] = [...row.querySelectorAll('input')].map(input => input.value);
+        return {date, start, finish};
+      });
+    }
+
+    function jobCardWorkMinutes({start, finish}) {
+      const minutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+      const duration = minutes(finish) - minutes(start);
+      return duration < 0 ? duration + 1440 : duration;
+    }
+
+    function updateJobCardWorkTotal() {
+      const completed = readJobCardWorkDays().filter(day => day.date && day.start && day.finish && day.start !== day.finish);
+      const minutes = completed.reduce((sum, day) => sum + jobCardWorkMinutes(day), 0);
+      const count = new Set(completed.map(day => day.date)).size;
+      document.getElementById('jc-work-total').textContent = `${count} ${count === 1 ? 'day' : 'days'} · ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+    }
+
     function collectJobCardData(includeSignatures = true) {
       const value = id => (document.getElementById(id)?.value || '').trim();
       const company = document.getElementById('jobcard-company')?.value || 'SINABO';
@@ -3665,6 +3738,7 @@
       const siteStart = value('jc-site-start');
       const siteFinish = value('jc-site-finish');
       const travel = {
+        workDays: readJobCardWorkDays(),
         travelStart, travelFinish, siteStart, siteFinish,
         travelTime: travelStart || travelFinish ? '' : savedJobCardTravel.travelTime || '',
         timeOnSite: savedJobCardTravel.timeOnSite || '',
@@ -3756,6 +3830,7 @@
       restoreJobCardTravel();
       const date = document.getElementById('jc-date');
       if (date) date.value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      restoreJobCardWorkDays();
       clearJobCardSignature('customer'); clearJobCardSignature('serviceman');
       const serviceman = document.getElementById('jc-serviceman');
       if (serviceman) serviceman.value = currentUser?.name || '';
@@ -3894,6 +3969,7 @@
       Object.entries(map).forEach(([id, key]) => { const el = document.getElementById(id); if (el) el.value = data[key] || (key === 'jobNo' ? data.unitRef : '') || ''; });
       updateSinaboServiceType();
       restoreJobCardTravel(data);
+      restoreJobCardWorkDays(data.workDays);
       SINABO_READING_ITEMS.forEach((_, i) => {
         const reading = document.getElementById(`jc-reading-${i}`);
         const notApplicable = document.getElementById(`jc-reading-na-${i}`);
@@ -3974,6 +4050,15 @@
       if (data.company === 'SINABO' && !data.jobNo) {
         showToast('Enter the Job No. before submitting.', 'error');
         document.getElementById('jc-unit-ref')?.focus();
+        return;
+      }
+      data.workDays = data.workDays.filter(day => day.start || day.finish);
+      if (data.workDays.some(day => !day.date || !day.start || !day.finish || day.start === day.finish)) {
+        showToast('Enter a date and different start and finish times for each day worked.', 'error');
+        return;
+      }
+      if (new Set(data.workDays.map(day => day.date)).size !== data.workDays.length) {
+        showToast('Enter each work date only once.', 'error');
         return;
       }
       if (!data.customerSignature || !data.servicemanSignature) {
@@ -5834,6 +5919,10 @@
       renderSinaboJobCardFields();
       const jobCardDate = document.getElementById('jc-date');
       if (jobCardDate) jobCardDate.value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      restoreJobCardWorkDays();
+      for (const id of ['jc-date', 'uss-date']) {
+        document.getElementById(id).addEventListener('change', syncDefaultWorkDate);
+      }
       populateLoginDropdown();
       populateStaffDropdown();
       populateDirectAssetSelect();

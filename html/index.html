@@ -1088,15 +1088,14 @@
 
           <div id="jobcard-travel-notes" class="rounded-xl border border-zinc-800 bg-zinc-950/50 p-3 sm:p-4 space-y-3">
             <h3 class="text-xs font-bold uppercase tracking-wider text-amber-300">Travel and notes</h3>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h4 class="text-sm font-semibold text-zinc-200">Travel Days</h4>
+              <button type="button" onclick="addJobCardWorkDay('travel')" class="px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-200 text-xs font-semibold">+ Add travel day</button>
+            </div>
+            <div id="jc-travel-days" oninput="updateJobCardWorkTotal('travel')" class="space-y-2"></div>
+            <output id="jc-travel-total" class="block text-sm font-semibold text-zinc-200" aria-live="polite"></output>
+            <p id="jc-travel-range-previous" class="hidden text-xs text-zinc-400"></p>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <fieldset id="jc-travel-range" class="min-w-0 text-[11px] text-zinc-400">
-                <legend>Travel time</legend>
-                <div class="grid grid-cols-2 gap-2 sm:grid-cols-1 lg:grid-cols-2">
-                  <label class="min-w-0">Start time<input id="jc-travel-start" type="time" class="jobcard-input jobcard-time min-w-0" /></label>
-                  <label class="min-w-0">Finish time<input id="jc-travel-finish" type="time" class="jobcard-input jobcard-time min-w-0" /></label>
-                </div>
-                <p id="jc-travel-range-previous" class="mt-1 hidden"></p>
-              </fieldset>
               <fieldset id="jc-site-range" class="min-w-0 text-[11px] text-zinc-400">
                 <legend>Time on site</legend>
                 <div class="grid grid-cols-2 gap-2 sm:grid-cols-1 lg:grid-cols-2">
@@ -3671,8 +3670,8 @@
       return document.getElementById(sinabo ? 'jc-date' : 'uss-date').value;
     }
 
-    function addJobCardWorkDay(day = {}) {
-      const list = document.getElementById('jc-work-days');
+    function addJobCardWorkDay(kind = 'work', day = {}) {
+      const list = document.getElementById('jc-' + kind + '-days');
       const row = document.createElement('div');
       row.className = 'grid grid-cols-2 sm:grid-cols-4 items-end gap-2 rounded-lg border border-zinc-800 p-2';
       row.innerHTML = `
@@ -3686,31 +3685,33 @@
       finish.value = day.finish || '';
       row.querySelector('button').onclick = () => {
         row.remove();
-        if (!list.children.length) restoreJobCardWorkDays();
-        updateJobCardWorkTotal();
+        if (!list.children.length) restoreJobCardWorkDays([], kind);
+        else updateJobCardWorkTotal(kind);
       };
       list.append(row);
-      updateJobCardWorkTotal();
+      updateJobCardWorkTotal(kind);
     }
 
-    function restoreJobCardWorkDays(days) {
-      const list = document.getElementById('jc-work-days');
+    function restoreJobCardWorkDays(days, kind = 'work') {
+      const list = document.getElementById('jc-' + kind + '-days');
       list.replaceChildren();
       list.dataset.defaultDate = days?.length ? '' : jobCardWorkDate();
-      for (const day of days?.length ? days : [{date: jobCardWorkDate()}]) addJobCardWorkDay(day);
+      for (const day of days?.length ? days : [{date: jobCardWorkDate()}]) addJobCardWorkDay(kind, day);
     }
 
     function syncDefaultWorkDate() {
-      const list = document.getElementById('jc-work-days');
-      const [day] = readJobCardWorkDays();
-      if (list.children.length === 1 && !day.start && !day.finish && day.date === list.dataset.defaultDate) {
-        list.querySelector('input').value = jobCardWorkDate();
-        list.dataset.defaultDate = jobCardWorkDate();
+      for (const kind of ['work', 'travel']) {
+        const list = document.getElementById('jc-' + kind + '-days');
+        const [day] = readJobCardWorkDays(kind);
+        if (list.children.length === 1 && !day.start && !day.finish && day.date === list.dataset.defaultDate) {
+          list.querySelector('input').value = jobCardWorkDate();
+          list.dataset.defaultDate = jobCardWorkDate();
+        }
       }
     }
 
-    function readJobCardWorkDays() {
-      return [...document.getElementById('jc-work-days').children].map(row => {
+    function readJobCardWorkDays(kind = 'work') {
+      return [...document.getElementById('jc-' + kind + '-days').children].map(row => {
         const [date, start, finish] = [...row.querySelectorAll('input')].map(input => input.value);
         return {date, start, finish};
       });
@@ -3722,25 +3723,24 @@
       return duration < 0 ? duration + 1440 : duration;
     }
 
-    function updateJobCardWorkTotal() {
-      const completed = readJobCardWorkDays().filter(day => day.date && day.start && day.finish && day.start !== day.finish);
+    function updateJobCardWorkTotal(kind = 'work') {
+      const completed = readJobCardWorkDays(kind).filter(day => day.date && day.start && day.finish && day.start !== day.finish);
       const minutes = completed.reduce((sum, day) => sum + jobCardWorkMinutes(day), 0);
       const count = new Set(completed.map(day => day.date)).size;
-      document.getElementById('jc-work-total').textContent = `${count} ${count === 1 ? 'day' : 'days'} · ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+      document.getElementById('jc-' + kind + '-total').textContent = `${count} ${count === 1 ? 'day' : 'days'} · ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
     }
 
     function collectJobCardData(includeSignatures = true) {
       const value = id => (document.getElementById(id)?.value || '').trim();
       const company = document.getElementById('jobcard-company')?.value || 'SINABO';
       const servicemanName = currentUser?.name || value('jc-serviceman');
-      const travelStart = value('jc-travel-start');
-      const travelFinish = value('jc-travel-finish');
+      const travelDays = readJobCardWorkDays('travel');
       const siteStart = value('jc-site-start');
       const siteFinish = value('jc-site-finish');
       const travel = {
         workDays: readJobCardWorkDays(),
-        travelStart, travelFinish, siteStart, siteFinish,
-        travelTime: travelStart || travelFinish ? '' : savedJobCardTravel.travelTime || '',
+        travelDays, siteStart, siteFinish,
+        travelTime: travelDays.some(day => day.start || day.finish) ? '' : savedJobCardTravel.travelTime || '',
         timeOnSite: savedJobCardTravel.timeOnSite || '',
         kilometres: value('jc-kilometres'),
         remarks: value('jc-remarks')
@@ -3805,11 +3805,14 @@
         }
       }
       for (const [id, time] of [
-        ['jc-travel-start', data.travelStart], ['jc-travel-finish', data.travelFinish],
         ['jc-site-start', siteStart], ['jc-site-finish', siteFinish]
       ]) {
         document.getElementById(id).value = time || '';
       }
+      const travelDays = data.travelDays ?? (data.travelStart || data.travelFinish
+        ? [{date: data.date || jobCardWorkDate(), start: data.travelStart, finish: data.travelFinish}]
+        : []);
+      restoreJobCardWorkDays(travelDays, 'travel');
       savedJobCardTravel = { travelTime: data.travelTime, timeOnSite: data.timeOnSite, timeStart, timeFinish };
       const legacySiteTimes = timeStart || timeFinish ? `Start ${timeStart || '-'} / Finish ${timeFinish || '-'}` : '';
       const siteDetails = [!siteStart && !siteFinish && legacySiteTimes, data.timeOnSite].filter(Boolean).join(' · ');
@@ -3830,6 +3833,7 @@
       restoreJobCardTravel();
       const date = document.getElementById('jc-date');
       if (date) date.value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      syncDefaultWorkDate();
       restoreJobCardWorkDays();
       clearJobCardSignature('customer'); clearJobCardSignature('serviceman');
       const serviceman = document.getElementById('jc-serviceman');
@@ -4052,14 +4056,17 @@
         document.getElementById('jc-unit-ref')?.focus();
         return;
       }
-      data.workDays = data.workDays.filter(day => day.start || day.finish);
-      if (data.workDays.some(day => !day.date || !day.start || !day.finish || day.start === day.finish)) {
-        showToast('Enter a date and different start and finish times for each day worked.', 'error');
-        return;
-      }
-      if (new Set(data.workDays.map(day => day.date)).size !== data.workDays.length) {
-        showToast('Enter each work date only once.', 'error');
-        return;
+      for (const [key, label] of [['workDays', 'work'], ['travelDays', 'travel']]) {
+        const days = data[key].filter(day => day.start || day.finish);
+        if (days.some(day => !day.date || !day.start || !day.finish || day.start === day.finish)) {
+          showToast(`Enter a date and different start and finish times for each ${label} day.`, 'error');
+          return;
+        }
+        if (new Set(days.map(day => day.date)).size !== days.length) {
+          showToast(`Enter each ${label} date only once.`, 'error');
+          return;
+        }
+        data[key] = days;
       }
       if (!data.customerSignature || !data.servicemanSignature) {
         const saved = await saveJobCardDraft(false);
@@ -5920,6 +5927,7 @@
       const jobCardDate = document.getElementById('jc-date');
       if (jobCardDate) jobCardDate.value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
       restoreJobCardWorkDays();
+      restoreJobCardWorkDays([], 'travel');
       for (const id of ['jc-date', 'uss-date']) {
         document.getElementById(id).addEventListener('change', syncDefaultWorkDate);
       }

@@ -226,7 +226,8 @@ function createPdf(data, signer, signatures, jobCardNumber) {
       return `Start ${start || '-'} / Finish ${finish || '-'}`;
     }
 
-    const travelTime = formatTimeRange(data.travelStart, data.travelFinish, data.travelTime);
+    const travelDays = readWorkDays(data.travelDays);
+    const travelTime = travelDays.length ? 'See Travel Days' : formatTimeRange(data.travelStart, data.travelFinish, data.travelTime);
     const siteTime = formatTimeRange(data.siteStart || data.timeStart, data.siteFinish || data.timeFinish);
     const siteDetails = [siteTime, data.timeOnSite].filter(Boolean).join(' / ');
 
@@ -276,13 +277,13 @@ function createPdf(data, signer, signatures, jobCardNumber) {
       block('Remarks', data.remarks, left, y, width, 34, 3, 6.4, 2000);
       y += 36;
     }
-    const workDays = readWorkDays(data.workDays);
-    if (workDays.length) {
+    function renderDayTable(title, hoursLabel, workDays) {
+      if (!workDays.length) return;
       const duration = minutes => `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
       const total = workDays.reduce((sum, day) => sum + day.minutes, 0);
       const rows = workDays.map(day => [day.date, day.start, day.finish, duration(day.minutes)]);
       rows.push(['Total', `${workDays.length} ${workDays.length === 1 ? 'day' : 'days'}`, '', duration(total)]);
-      const headers = ['Date', 'Start', 'Finish', 'Hours worked'];
+      const headers = ['Date', 'Start', 'Finish', hoursLabel];
       const bottom = doc.page.height - 16;
       while (rows.length) {
         const capacity = Math.floor((bottom - y - 125) / 9.7);
@@ -292,9 +293,11 @@ function createPdf(data, signer, signatures, jobCardNumber) {
           continue;
         }
         const count = rows.length === capacity + 1 ? capacity - 1 : capacity;
-        y = table('Days worked', headers, rows.splice(0, count), left, y, width, [0.28, 0.24, 0.24, 0.24]) + 5;
+        y = table(title, headers, rows.splice(0, count), left, y, width, [0.28, 0.24, 0.24, 0.24]) + 5;
       }
     }
+    renderDayTable('Days worked', 'Hours worked', readWorkDays(data.workDays));
+    renderDayTable('Travel days', 'Travel hours', travelDays);
     y = signBlock(y + 1);
     if (y < doc.page.height - 25) doc.font('Helvetica-Bold').fontSize(6.2).fillColor(muted).text('Thank you for your business.', left, y + 3, { width, align: 'center', lineBreak: false });
     doc.end();
@@ -324,6 +327,7 @@ async function handleSubmit(req, res) {
   try {
     const data = await readJson(req);
     readWorkDays(data.workDays);
+    readWorkDays(data.travelDays);
     const company = clean(data.company, 20).toUpperCase();
     const numbering = companyNumbering.get(company);
     if (!numbering) return send(res, 400, { error: 'Select a valid company.' });

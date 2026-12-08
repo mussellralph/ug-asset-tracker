@@ -194,8 +194,8 @@ function createPdf(data, signer, signatures, jobCardNumber) {
       field('Customer representative name (print)', data.customerRepName, left, y, cw, 19);
       field('Serviceman name (print)', signer, left + cw + gap, y, cw, 19);
       const sy = y + 22, sh = 60;
-      doc.image(signatures.customer, left, sy, { fit: [cw, sh], align: 'center', valign: 'center' });
-      doc.image(signatures.serviceman, left + cw + gap, sy, { fit: [cw, sh], align: 'center', valign: 'center' });
+      if (signatures) doc.image(signatures.customer, left, sy, { fit: [cw, sh], align: 'center', valign: 'center' });
+      if (signatures) doc.image(signatures.serviceman, left + cw + gap, sy, { fit: [cw, sh], align: 'center', valign: 'center' });
       doc.moveTo(left, sy + sh).lineTo(left + cw, sy + sh).strokeColor(rule).stroke();
       doc.moveTo(left + cw + gap, sy + sh).lineTo(left + width, sy + sh).strokeColor(rule).stroke();
       doc.font('Helvetica').fontSize(5.5).fillColor(muted).text('Customer representative signature', left, sy + sh + 2, { width: cw, align: 'center', lineBreak: false });
@@ -220,6 +220,10 @@ function createPdf(data, signer, signatures, jobCardNumber) {
       : `${referenceLabel} ${clean(data.serviceScheduleNo, 50)}`;
     doc.font('Helvetica-Bold').fontSize(9).fillColor(ink).text(headingText, left, y, { width, align: 'center', lineBreak: false });
     y += 14;
+    if (!signatures) {
+      doc.font('Helvetica-Bold').fontSize(8).fillColor(red).text('UNSIGNED COPY - FOR CUSTOMER SIGNATURE', left, y, { width, align: 'center', lineBreak: false });
+      y += 12;
+    }
 
     function formatTimeRange(start, finish, savedDuration) {
       if (!start && !finish) return savedDuration;
@@ -319,7 +323,7 @@ async function publishPdf(filePath, pdf) {
   }
 }
 
-async function handleSubmit(req, res) {
+async function handleSubmit(req, res, unsigned = false) {
   const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
   if (!token || token.length > 256) return send(res, 401, { error: 'Please sign in before submitting a job card.' });
   let client;
@@ -335,9 +339,9 @@ async function handleSubmit(req, res) {
     if (company === 'SINABO' && (!clean(data.customer) || !clean(data.site) || !clean(data.serviceScheduleNo) || !clean(data.jobNo || data.unitRef))) return send(res, 400, { error: 'Complete the customer, site, service schedule number and Job No.' });
     if (company !== 'SINABO' && (!clean(data.customer) || !clean(data.site) || !clean(data.serviceScheduleNo) || !clean(data.date))) return send(res, 400, { error: 'Complete the date, customer, site and Job No.' });
     const clientId = clean(data.clientId, 120);
-    if (clientId.length < 8) return send(res, 400, { error: 'Submission reference is missing. Please try again.' });
+    if (!unsigned && clientId.length < 8) return send(res, 400, { error: 'Submission reference is missing. Please try again.' });
 
-    const signatures = { customer: signatureBuffer(data.customerSignature), serviceman: signatureBuffer(data.servicemanSignature) };
+    const signatures = unsigned ? null : { customer: signatureBuffer(data.customerSignature), serviceman: signatureBuffer(data.servicemanSignature) };
     client = await pool.connect();
     const session = await client.query(`
       SELECT a.name
@@ -348,6 +352,16 @@ async function handleSubmit(req, res) {
     if (!session.rowCount) return send(res, 401, { error: 'Your sign-in session expired. Sign in again to submit.' });
     const submittedBy = session.rows[0].name;
     if (clean(data.servicemanName, 160) !== submittedBy) return send(res, 403, { error: `Sign in as ${clean(data.servicemanName, 160) || 'the serviceman'} to upload this signed job card.` });
+    if (unsigned) {
+      const pdf = await createPdf(data, submittedBy, null, null);
+      res.writeHead(200, {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': 'attachment; filename="unsigned-job-card.pdf"',
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      return res.end(pdf);
+    }
     const id = crypto.createHash('sha256').update(clientId).digest('hex').slice(0, 32);
     await client.query('BEGIN');
     inTransaction = true;
@@ -477,6 +491,7 @@ async function handleHistory(req, res, downloadId = null) {
 const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/healthz') return send(res, 200, { ok: true });
   if (req.method === 'POST' && req.url === '/submit') return handleSubmit(req, res);
+  if (req.method === 'POST' && req.url === '/unsigned-pdf') return handleSubmit(req, res, true);
   if (req.method === 'GET' && req.url === '/history') return handleHistory(req, res);
   if (req.method === 'GET') {
     const route = req.url.split('?')[0];

@@ -1139,6 +1139,7 @@
 
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-zinc-800 pt-4">
             <p id="jobcard-submit-status" aria-live="polite" class="text-xs text-zinc-400">Submit requires a signed-in user. Offline submissions stay on this device until they can upload.</p>
+            <button type="button" onclick="downloadUnsignedJobCard(this)" class="w-full sm:w-auto px-5 py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-sm font-semibold disabled:opacity-60">Download unsigned PDF</button>
             <button id="jobcard-submit-button" type="submit" class="w-full sm:w-auto px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-sm font-extrabold shadow transition"><i class="fa-solid fa-cloud-arrow-up mr-2"></i>Submit signed job card</button>
           </div>
         </form>
@@ -4053,8 +4054,66 @@
       finally { jobCardQueueBusy = false; await loadJobCardHistory(); }
     }
 
+    function validateJobCardDays(data) {
+      for (const [key, label] of [['workDays', 'work'], ['travelDays', 'travel']]) {
+        const days = data[key].filter(day => day.start || day.finish);
+        if (days.some(day => !day.date || !day.start || !day.finish || day.start === day.finish)) {
+          showToast(`Enter a date and different start and finish times for each ${label} day.`, 'error');
+          return false;
+        }
+        if (new Set(days.map(day => day.date)).size !== days.length) {
+          showToast(`Enter each ${label} date only once.`, 'error');
+          return false;
+        }
+        data[key] = days;
+      }
+      return true;
+    }
+
+    async function downloadUnsignedJobCard(button) {
+      const token = sessionToken;
+      if (!token || !navigator.onLine) {
+        showToast('Connect to the server and sign in to download an unsigned PDF.', 'error');
+        return;
+      }
+      const data = collectJobCardData(false);
+      if (!data.date || !data.jobNo || !data.serviceScheduleNo || !data.customer || !data.site) {
+        showToast('Complete the date, job number, customer, site and service schedule number where applicable.', 'error');
+        return;
+      }
+      if (!validateJobCardDays(data)) return;
+      const submit = document.getElementById('jobcard-submit-button');
+      if (submit.disabled) return;
+      button.disabled = submit.disabled = true;
+      try {
+        if (!await saveJobCardDraft(false) || token !== sessionToken) return;
+        const response = await fetch('/jobcards/api/unsigned-pdf', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + token},
+          body: JSON.stringify(data)
+        });
+        if (token !== sessionToken) return;
+        if (response.status === 401) { handleSessionExpired(); return; }
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({}));
+          throw new Error(result.error || 'Could not create the unsigned PDF.');
+        }
+        if (response.headers.get('Content-Type') !== 'application/pdf') throw new Error('The server did not return a PDF.');
+        const pdf = await response.blob();
+        if (token !== sessionToken) return;
+        const jobNo = data.jobNo.replace(/[^A-Za-z0-9_-]/g, '_');
+        saveDownload(pdf, `${data.company}_JC_${jobNo}_UNSIGNED.pdf`);
+        showToast('Unsigned PDF downloaded. Your draft is saved on this device.');
+      } catch (error) {
+        if (token === sessionToken) showToast(error.message, 'error');
+      } finally {
+        button.disabled = submit.disabled = false;
+      }
+    }
+
     async function submitJobCard(event) {
       event.preventDefault();
+      if (document.getElementById('jobcard-submit-button').disabled) return;
       if (hasUncommittedJobCardPersonnel()) {
         showToast('Save the new staff name to the shared roster before submitting this job card.', 'error');
         return;
@@ -4071,18 +4130,7 @@
         document.getElementById('jc-unit-ref')?.focus();
         return;
       }
-      for (const [key, label] of [['workDays', 'work'], ['travelDays', 'travel']]) {
-        const days = data[key].filter(day => day.start || day.finish);
-        if (days.some(day => !day.date || !day.start || !day.finish || day.start === day.finish)) {
-          showToast(`Enter a date and different start and finish times for each ${label} day.`, 'error');
-          return;
-        }
-        if (new Set(days.map(day => day.date)).size !== days.length) {
-          showToast(`Enter each ${label} date only once.`, 'error');
-          return;
-        }
-        data[key] = days;
-      }
+      if (!validateJobCardDays(data)) return;
       if (!data.customerSignature || !data.servicemanSignature) {
         const saved = await saveJobCardDraft(false);
         if (!saved) return;

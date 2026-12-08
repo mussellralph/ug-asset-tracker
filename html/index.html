@@ -768,6 +768,21 @@
           </div>
         </div>
 
+        <section aria-labelledby="fleet-week-title" class="space-y-3 rounded-xl border border-zinc-800 bg-zinc-950/40 p-3 sm:p-4">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h3 id="fleet-week-title" class="font-bold text-white">Weekly Fleet Report</h3>
+              <p class="text-xs text-zinc-400">Completed trips by return date. Vehicle, driver and search filters below also apply here.</p>
+            </div>
+            <label class="text-xs text-zinc-300">Week containing
+              <input id="fleet-week-date" type="date" onchange="renderFleetAndMileageView()" class="jobcard-input jobcard-date" />
+            </label>
+            <button type="button" onclick="exportFleetWeek()" class="rounded-lg bg-zinc-800 px-3 py-2 text-xs font-bold text-white">Download weekly CSV</button>
+          </div>
+          <p id="fleet-week-range" class="text-xs text-zinc-400"></p>
+          <div id="fleet-week-report" class="space-y-2 text-sm"></div>
+        </section>
+
         <!-- Logbook Filters -->
         <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
           <select id="fleet-filter-vehicle" onchange="renderFleetAndMileageView()" class="bg-zinc-950 border border-zinc-800 text-zinc-300 text-xs rounded-lg px-3 py-2 focus:outline-none focus:border-[#C41E3A]">
@@ -5203,6 +5218,13 @@
         return true;
       });
 
+      renderFleetWeek(filteredLogs, outVehicles.filter(vehicle =>
+        (selVeh === 'all' || vehicle.id === selVeh)
+        && (selDrv === 'all' || vehicle.currentHolder === selDrv)
+        && (selType === 'all' || vehicle.tripType === selType)
+        && (!searchQ || [vehicle.id, vehicle.name, vehicle.currentHolder, vehicle.jobRef, vehicle.conditionNotes]
+          .join(' ').toLowerCase().includes(searchQ))));
+
       if (filteredLogs.length === 0) {
         logTbody.innerHTML = `<tr><td colspan="9" class="py-6 text-center text-zinc-500 font-sans">No completed vehicle mileage trips match the current filter.</td></tr>`;
         logCards.innerHTML = '<div class="rounded-xl border border-zinc-800 p-4 text-center text-xs text-zinc-500">No completed vehicle mileage trips match the current filter.</div>';
@@ -5278,6 +5300,97 @@
             </div>
           </article>`;
       }).join('');
+    }
+
+    const fleetReportDate = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Africa/Johannesburg', year: 'numeric', month: '2-digit', day: '2-digit'
+    });
+    const fleetReportTime = new Intl.DateTimeFormat('en-ZA', {
+      timeZone: 'Africa/Johannesburg', dateStyle: 'medium', timeStyle: 'short'
+    });
+    let fleetWeekExport = [];
+
+    function shiftFleetDate(date, days) {
+      const value = new Date(date + 'T00:00:00Z');
+      value.setUTCDate(value.getUTCDate() + days);
+      return value.toISOString().slice(0, 10);
+    }
+
+    function fleetTripTotals(trips) {
+      let business = 0;
+      let privateKm = 0;
+      for (const trip of trips) {
+        const distance = Number(trip.distanceKm) || 0;
+        if (trip.tripType === 'Private / Commute') privateKm += distance;
+        else business += distance;
+      }
+      return `${trips.length} ${trips.length === 1 ? 'trip' : 'trips'} · ${business.toLocaleString()} business km · ${privateKm.toLocaleString()} private km`;
+    }
+
+    function fleetReportTimestamp(value) {
+      const date = new Date(value);
+      return value && Number.isFinite(date.valueOf()) ? fleetReportTime.format(date) : '—';
+    }
+
+    function renderFleetWeek(logs, openVehicles) {
+      const picker = document.getElementById('fleet-week-date');
+      const report = document.getElementById('fleet-week-report');
+      if (!picker.value) picker.value = shiftFleetDate(fleetReportDate.format(new Date()), -7);
+      const weekday = new Date(picker.value + 'T00:00:00Z').getUTCDay();
+      const monday = shiftFleetDate(picker.value, -((weekday + 6) % 7));
+      const sunday = shiftFleetDate(monday, 6);
+      document.getElementById('fleet-week-range').textContent = `${monday} to ${sunday} · South Africa time`;
+      fleetWeekExport = logs.filter(trip => {
+        const returned = new Date(trip.returnTime);
+        if (!trip.returnTime || !Number.isFinite(returned.valueOf())) return false;
+        const date = fleetReportDate.format(returned);
+        return date >= monday && date <= sunday;
+      });
+      const group = (items, key) => {
+        const groups = new Map();
+        for (const item of items) {
+          const value = key(item);
+          if (!groups.has(value)) groups.set(value, []);
+          groups.get(value).push(item);
+        }
+        return groups;
+      };
+      const escape = escapeJobCardHtml;
+      const openGroups = new Set([...report.querySelectorAll('details[open]')].map(el => el.dataset.group));
+      const vehicles = [...group(fleetWeekExport, trip => trip.vehicleId || 'Unknown vehicle')];
+      report.innerHTML = `
+        <p class="font-semibold text-emerald-300">${fleetTripTotals(fleetWeekExport)}</p>
+        ${vehicles.length ? vehicles.map(([id, trips]) => `
+          <details data-group="${escape(id)}" ${openGroups.has(id) ? 'open' : ''} class="rounded-lg border border-zinc-800 p-3">
+            <summary class="cursor-pointer font-semibold text-white">${escape(trips[0].vehicleName || id)} <span class="text-xs font-normal text-zinc-400">· ${escape(id)} · ${fleetTripTotals(trips)}</span></summary>
+            <div class="mt-2 space-y-2">
+              ${[...group(trips, trip => String(trip.jobRef || '').trim().toLowerCase())].map(([reference, siteTrips]) => {
+                const siteKey = JSON.stringify([id, reference]);
+                return `<details data-group="${escape(siteKey)}" ${openGroups.has(siteKey) ? 'open' : ''} class="rounded bg-zinc-900 p-2">
+                  <summary class="cursor-pointer text-zinc-200">${escape(String(siteTrips[0].jobRef || '').trim() || 'Unassigned')} <span class="text-xs text-zinc-400">· ${fleetTripTotals(siteTrips)}</span></summary>
+                  <ul class="mt-2 space-y-1 text-xs text-zinc-400">${siteTrips.map(trip => `<li>Returned ${escape(fleetReportTimestamp(trip.returnTime))} · ${escape(trip.driver || 'Unknown driver')} · ${escape(trip.startKm ?? '—')} → ${escape(trip.endKm ?? '—')} km · ${escape(trip.distanceKm ?? '—')} km travelled</li>`).join('')}</ul>
+                </details>`;
+              }).join('')}
+            </div>
+          </details>`).join('') : '<p class="text-zinc-400">No completed trips match this week and filters.</p>'}
+        <div class="border-t border-zinc-800 pt-2">
+          <h4 class="font-semibold text-amber-300">Vehicles currently out (${openVehicles.length})</h4>
+          ${openVehicles.length ? `<ul class="mt-1 space-y-1 text-xs text-zinc-300">${openVehicles.map(vehicle => `<li>${escape(vehicle.name || vehicle.id)} · ${escape(vehicle.currentHolder || 'Unknown driver')} · ${escape(vehicle.jobRef || 'Unassigned')} · Out since ${escape(fleetReportTimestamp(vehicle.checkoutTime))}</li>`).join('')}</ul>` : '<p class="text-xs text-zinc-400">No open trips match the filters.</p>'}
+        </div>`;
+      picker.dataset.weekStart = monday;
+    }
+
+    function exportFleetWeek() {
+      const csvCell = value => {
+        const text = String(value ?? '');
+        const safe = /^[\s]*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text;
+        return '"' + safe.replaceAll('"', '""') + '"';
+      };
+      const rows = [['Vehicle ID', 'Vehicle', 'Driver', 'Job / Site', 'Classification', 'Checked out', 'Returned', 'Start odometer (km)', 'Finish odometer (km)', 'Distance (km)'],
+        ...fleetWeekExport.map(trip => [trip.vehicleId, trip.vehicleName, trip.driver, trip.jobRef || 'Unassigned',
+          trip.tripType, fleetReportTimestamp(trip.checkoutTime), fleetReportTimestamp(trip.returnTime), trip.startKm, trip.endKm, trip.distanceKm])];
+      const start = document.getElementById('fleet-week-date').dataset.weekStart;
+      saveDownload(new Blob(['\ufeff', rows.map(row => row.map(csvCell).join(',')).join('\r\n')], {type: 'text/csv;charset=utf-8'}), `fleet-week-${start}.csv`);
     }
 
     function exportMileageLogCsv() {

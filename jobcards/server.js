@@ -552,10 +552,44 @@ async function handleCartrackStatus(req, res) {
   }
 }
 
+async function handleAllocationOverview(req, res, period) {
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+  if (!token || token.length > 256) return send(res, 401, {error: 'Sign in to view allocations.'});
+  if (!['day', 'week', 'month'].includes(period)) return send(res, 400, {error: 'Select Day, Week or Month.'});
+  try {
+    const session = await pool.query(`
+      SELECT public.ug_has_perm(a.role, a.permissions, 'canViewDashboard') AS allowed
+      FROM public.staff_sessions s JOIN public.staff_accounts a ON a.name = s.staff_name
+      WHERE s.token = $1 AND s.expires_at > NOW() AND a.active IS TRUE LIMIT 1`, [token]);
+    if (!session.rowCount) return send(res, 401, {error: 'Your sign-in session expired.'});
+    if (!session.rows[0].allowed) return send(res, 403, {error: 'Dashboard permission is required.'});
+    const result = await pool.query(`
+      SELECT COALESCE(NULLIF(BTRIM(job_ref), ''), BTRIM(job), '') AS job,
+             COALESCE(tool_id, asset_id) AS asset_id, COALESCE(tool_name, asset_name) AS asset,
+             COALESCE(tech, holder) AS assignee, COALESCE(timestamp, created_at) AS allocated_at
+      FROM public.activity_logs
+      WHERE UPPER(BTRIM(action)) IN ('SIGN OUT', 'SIGN-OUT', 'CHECK OUT', 'CHECK-OUT')
+        AND COALESCE(timestamp, created_at) >=
+          (date_trunc($1, NOW() AT TIME ZONE 'Africa/Johannesburg') AT TIME ZONE 'Africa/Johannesburg')
+        AND COALESCE(timestamp, created_at) <= NOW()
+      ORDER BY allocated_at DESC, id DESC`, [period]);
+    const rows = result.rows.map(row => ({
+      ...row, job: row.job.replace(/\s+(?:\(\d+d\)|\[Start: [\d.,\s]+ km\])$/i, '').trim()
+    }));
+    return send(res, 200, {rows});
+  } catch {
+    return send(res, 500, {error: 'Could not load allocation history.'});
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/healthz') return send(res, 200, { ok: true });
   if (req.method === 'POST' && req.url === '/submit') return handleSubmit(req, res);
   if (req.method === 'POST' && req.url === '/unsigned-pdf') return handleSubmit(req, res, true);
+  if (req.method === 'GET' && req.url.split('?')[0] === '/allocations') {
+    const period = new URL(req.url, 'http://localhost').searchParams.get('period');
+    return handleAllocationOverview(req, res, period);
+  }
   if (req.method === 'GET' && req.url === '/cartrack/status') return handleCartrackStatus(req, res);
   if (req.method === 'GET' && req.url === '/history') return handleHistory(req, res);
   if (req.method === 'GET') {

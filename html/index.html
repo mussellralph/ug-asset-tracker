@@ -592,6 +592,47 @@
 
     <!-- SECTION 2: MANAGER DASHBOARD & ACTIVE CHECKOUTS -->
     <section id="view-checkouts" class="hidden space-y-6">
+      <section class="rounded-2xl border border-zinc-800 bg-[#18181B] p-4 sm:p-5 space-y-4" aria-labelledby="allocation-overview-title">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 id="allocation-overview-title" class="text-lg font-bold text-white">Allocation overview</h2>
+            <p class="text-xs text-zinc-400">Recorded sign-outs by Job / Site · South Africa time</p>
+          </div>
+          <div id="allocation-periods" class="flex flex-wrap gap-1" aria-label="Allocation period">
+            <button type="button" data-period="day" aria-pressed="false" onclick="loadAllocationOverview('day')" class="rounded-lg px-3 py-2 text-sm">Day</button>
+            <button type="button" data-period="week" aria-pressed="true" onclick="loadAllocationOverview('week')" class="rounded-lg px-3 py-2 text-sm">Week</button>
+            <button type="button" data-period="month" aria-pressed="false" onclick="loadAllocationOverview('month')" class="rounded-lg px-3 py-2 text-sm">Month</button>
+          </div>
+        </div>
+        <p id="allocation-status" class="text-sm text-zinc-400" aria-live="polite"></p>
+        <div id="allocation-content" class="hidden grid grid-cols-1 gap-4 lg:grid-cols-[1.35fr_1fr]">
+          <div class="min-w-0 rounded-xl border border-zinc-800 bg-zinc-950/50 p-3">
+            <h3 class="font-semibold text-white">Allocations by Job / Site</h3>
+            <div class="mt-3 grid items-center gap-3 sm:grid-cols-[minmax(0,12rem)_1fr]">
+              <div class="relative mx-auto w-full max-w-[12rem] aspect-square">
+                <svg id="allocation-chart" class="h-full w-full" viewBox="0 0 120 120" role="img" aria-label="Allocation share by job or site"></svg>
+                <div class="pointer-events-none absolute inset-0 grid place-content-center text-center">
+                  <strong id="allocation-total" class="text-2xl text-white"></strong><span class="text-xs text-zinc-400">allocations</span>
+                </div>
+              </div>
+              <div id="allocation-legend" class="min-w-0 space-y-1 max-h-60 overflow-y-auto"></div>
+            </div>
+          </div>
+          <div class="min-w-0 rounded-xl border border-zinc-800 bg-zinc-950/50 p-3" aria-live="polite">
+            <h3 id="allocation-selected" class="font-semibold text-white break-words"></h3>
+            <p id="allocation-share" class="text-xs text-zinc-400"></p>
+            <ul id="allocation-entries" class="mt-2 max-h-60 overflow-y-auto divide-y divide-zinc-800"></ul>
+          </div>
+        </div>
+      </section>
+      <section id="dashboard-fleet-tracking" class="hidden rounded-2xl border border-zinc-800 bg-[#18181B] p-4 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="font-bold text-white">Fleet tracking · UG-VEH-104</h3>
+          <button type="button" data-cartrack-refresh onclick="refreshFleetCartrack()" class="rounded-lg bg-zinc-800 px-3 py-2 text-xs font-semibold text-sky-300 disabled:opacity-50">Check location</button>
+        </div>
+        <p id="dashboard-vehicle-state" class="text-xs text-zinc-400"></p>
+        <p data-cartrack-result class="text-xs text-zinc-300 break-words" aria-live="polite"></p>
+      </section>
       <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div class="bg-[#18181B] border border-zinc-800 p-4 rounded-xl shadow">
           <div class="text-xs font-medium text-zinc-400 flex items-center justify-between">
@@ -4456,7 +4497,10 @@
 
       if (atHome) document.getElementById('home-title').focus({ preventScroll: true });
       window.scrollTo(0, 0);
-      if (tab === 'checkouts') renderCheckoutsList();
+      if (tab === 'checkouts') {
+        renderCheckoutsList();
+        loadAllocationOverview();
+      }
       if (tab === 'inventory') renderInventoryTable();
       if (tab === 'fleet') renderFleetAndMileageView();
       if (tab === 'technical-data') {
@@ -4951,7 +4995,99 @@
       }).join('') : '<div class="rounded-xl border border-zinc-800 p-4 text-center text-xs text-zinc-500">No transactions recorded yet.</div>';
     }
 
+    let allocationPeriod = 'week';
+    let allocationRequest = 0;
+
+    async function loadAllocationOverview(period = allocationPeriod) {
+      allocationPeriod = period;
+      const request = ++allocationRequest;
+      const token = sessionToken;
+      const status = document.getElementById('allocation-status');
+      const content = document.getElementById('allocation-content');
+      for (const button of document.querySelectorAll('#allocation-periods button')) {
+        const selected = button.dataset.period === period;
+        button.setAttribute('aria-pressed', selected);
+        button.classList.toggle('bg-[#C41E3A]', selected);
+      }
+      content.classList.add('hidden');
+      status.textContent = token ? 'Loading allocations…' : 'Connect to the server to view allocation history.';
+      if (!token) return;
+      try {
+        const response = await fetch('/jobcards/api/allocations?period=' + period, {headers: {Authorization: 'Bearer ' + token}});
+        const data = await response.json();
+        if (request !== allocationRequest || token !== sessionToken) return;
+        if (response.status === 401) { handleSessionExpired(); return; }
+        if (!response.ok) throw new Error(data.error || 'Could not load allocation history.');
+        if (!data.rows.length) {
+          status.textContent = 'No sign-outs recorded for this period.';
+          return;
+        }
+        renderAllocationOverview(data.rows);
+        status.textContent = '';
+        content.classList.remove('hidden');
+      } catch (error) {
+        if (request === allocationRequest && token === sessionToken) status.textContent = error.message;
+      }
+    }
+
+    function renderAllocationOverview(rows) {
+      const groups = new Map();
+      for (const row of rows) {
+        const name = row.job || 'Unassigned';
+        const key = name.toLowerCase();
+        if (!groups.has(key)) groups.set(key, {name, rows: []});
+        groups.get(key).rows.push(row);
+      }
+      const ranked = [...groups.values()].sort((a, b) => b.rows.length - a.rows.length || a.name.localeCompare(b.name));
+      const colors = ['#fb7185','#38bdf8','#fbbf24','#34d399','#c4b5fd','#f97316','#a3e635','#67e8f9'];
+      const chart = document.getElementById('allocation-chart');
+      const legend = document.getElementById('allocation-legend');
+      const circumference = Math.PI * 90;
+      document.getElementById('allocation-total').textContent = rows.length;
+      chart.replaceChildren();
+      legend.replaceChildren();
+      const controls = [];
+      const segments = [];
+      function select(index) {
+        const group = ranked[index];
+        controls.forEach((button, i) => button.setAttribute('aria-pressed', i === index));
+        segments.forEach((segment, i) => segment.setAttribute('opacity', i === index ? '1' : '.65'));
+        document.getElementById('allocation-selected').textContent = group.name;
+        document.getElementById('allocation-share').textContent = `${group.rows.length} of ${rows.length} allocations · ${Math.round(group.rows.length / rows.length * 100)}%`;
+        document.getElementById('allocation-entries').innerHTML = group.rows.map(row => `<li class="py-2 text-xs break-words"><strong class="text-white">${escapeJobCardHtml([row.asset_id, row.asset].filter(Boolean).join(' · ') || 'Asset')}</strong><div class="text-zinc-400">${escapeJobCardHtml(row.assignee || 'Unassigned')} · ${escapeJobCardHtml(fleetReportTimestamp(row.allocated_at))}</div></li>`).join('');
+      }
+      let offset = 0;
+      ranked.forEach((group, i) => {
+        const color = colors[i % colors.length];
+        const length = circumference * group.rows.length / rows.length;
+        const segment = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        for (const [key, value] of Object.entries({cx:60, cy:60, r:45, fill:'none', stroke:color, 'stroke-width':20,
+          'stroke-dasharray': `${Math.max(length - 1, 0.5)} ${circumference}`, 'stroke-dashoffset': -offset, transform:'rotate(-90 60 60)'})) segment.setAttribute(key, value);
+        segment.classList.add('cursor-pointer');
+        segment.addEventListener('click', () => select(i));
+        chart.append(segment);
+        segments.push(segment);
+        offset += length;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs text-zinc-200 hover:bg-zinc-800 aria-pressed:bg-zinc-800';
+        button.innerHTML = `<span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background:${color}" aria-hidden="true"></span><span class="min-w-0 flex-1 break-words">${escapeJobCardHtml(group.name)}</span><strong>${group.rows.length}</strong>`;
+        button.addEventListener('click', () => select(i));
+        legend.append(button);
+        controls.push(button);
+      });
+      select(0);
+    }
+
     function renderCheckoutsList() {
+      const pilot = tools.find(vehicle => vehicle.id === 'UG-VEH-104' && vehicle.category === 'Fleet / Vehicle');
+      const showTracking = pilot && sessionToken && ['Master Admin', 'Manager'].includes(getEffectiveRoleName());
+      document.getElementById('dashboard-fleet-tracking').classList.toggle('hidden', !showTracking);
+      if (showTracking) {
+        document.getElementById('dashboard-vehicle-state').textContent = pilot.status === 'Checked Out'
+          ? `Out on the road · ${pilot.currentHolder || 'Driver unassigned'}` : 'In the Yard';
+        renderFleetCartrackStatus();
+      }
       const container = document.getElementById('active-checkouts-container');
       if (!container) return;
 
@@ -5188,9 +5324,12 @@
     let fleetCartrackRequest;
 
     function renderFleetCartrackStatus() {
-      const result = document.getElementById('fleet-cartrack-result');
-      if (!result) return;
-      const button = document.getElementById('fleet-cartrack-refresh');
+      for (const result of document.querySelectorAll('[data-cartrack-result]')) {
+        renderCartrackPanel(result, result.parentElement.querySelector('[data-cartrack-refresh]'));
+      }
+    }
+
+    function renderCartrackPanel(result, button) {
       button.disabled = fleetCartrackRequest?.token === sessionToken;
       if (button.disabled) {
         result.textContent = 'Checking Cartrack…';
@@ -5313,9 +5452,9 @@
                   <section class="mt-2 rounded-lg border border-zinc-800 bg-zinc-900/90 p-2 text-xs">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                       <strong class="text-zinc-200">Cartrack · BF02NCZN</strong>
-                      <button id="fleet-cartrack-refresh" type="button" onclick="refreshFleetCartrack()" class="rounded bg-zinc-800 px-2 py-1 font-semibold text-sky-300 disabled:opacity-50">Check location</button>
+                      <button data-cartrack-refresh type="button" onclick="refreshFleetCartrack()" class="rounded bg-zinc-800 px-2 py-1 font-semibold text-sky-300 disabled:opacity-50">Check location</button>
                     </div>
-                    <p id="fleet-cartrack-result" class="mt-1 break-words text-zinc-300" aria-live="polite"></p>
+                    <p data-cartrack-result class="mt-1 break-words text-zinc-300" aria-live="polite"></p>
                   </section>` : ''}
                 ${isOut ? `
                   <div class="mt-2 text-[11px] text-zinc-300 space-y-0.5">

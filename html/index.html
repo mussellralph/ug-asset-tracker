@@ -5273,7 +5273,7 @@
                 `}
               </div>
               <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-800/80">
-                <button onclick="triggerScan('${safeId}')" class="flex-1 min-w-[180px] py-2 rounded-lg ${isOut ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-[#C41E3A] hover:bg-[#a61730]'} text-white font-bold text-xs whitespace-normal transition shadow">
+                <button onclick="triggerScan('${safeId}')" class="flex-1 min-w-[180px] py-2 rounded-lg ${isOut ? 'bg-[#C41E3A] hover:bg-[#a61730]' : 'bg-emerald-600 hover:bg-emerald-500'} text-white font-bold text-xs whitespace-normal transition shadow">
                   <i class="fa-solid ${isOut ? 'fa-flag-checkered' : 'fa-key'} mr-1"></i> ${isOut ? 'Return & Log KM' : 'Dispatch Vehicle'}
                 </button>
                 <button onclick="openQrModal('${safeId}')" title="Print Vehicle QR Tag" class="px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs">

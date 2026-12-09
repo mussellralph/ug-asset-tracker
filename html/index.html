@@ -621,6 +621,10 @@
           <div class="min-w-0 rounded-xl border border-zinc-800 bg-zinc-950/50 p-3" aria-live="polite">
             <h3 id="allocation-selected" class="font-semibold text-white break-words"></h3>
             <p id="allocation-share" class="text-xs text-zinc-400"></p>
+            <div class="mt-2 flex flex-wrap items-baseline justify-between gap-x-2 rounded-lg bg-zinc-900 px-3 py-2">
+              <span class="text-xs text-zinc-300">Total logged mileage</span>
+              <strong id="allocation-mileage" class="text-sm text-emerald-300">0 km</strong>
+            </div>
             <ul id="allocation-entries" class="mt-2 max-h-60 overflow-y-auto divide-y divide-zinc-800"></ul>
           </div>
         </div>
@@ -5019,7 +5023,7 @@
           status.textContent = 'No sign-outs recorded for this period.';
           return;
         }
-        renderAllocationOverview(data.rows);
+        renderAllocationOverview(data.rows, period);
         status.textContent = '';
         content.classList.remove('hidden');
       } catch (error) {
@@ -5027,7 +5031,20 @@
       }
     }
 
-    function renderAllocationOverview(rows) {
+    function allocationMileage(trips, site, period, today) {
+      const weekday = new Date(today + 'T00:00:00Z').getUTCDay();
+      const start = period === 'month' ? today.slice(0, 7) + '-01'
+        : period === 'week' ? shiftFleetDate(today, -((weekday + 6) % 7)) : today;
+      return trips.reduce((total, trip) => {
+        const job = String(trip.jobRef || '').trim().toLowerCase() || 'unassigned';
+        const returned = new Date(trip.returnTime);
+        if (job !== site || !trip.returnTime || !Number.isFinite(returned.getTime())) return total;
+        const date = fleetReportDate.format(returned);
+        return date >= start && date <= today ? total + (Number(trip.distanceKm) || 0) : total;
+      }, 0);
+    }
+
+    function renderAllocationOverview(rows, period) {
       const groups = new Map();
       for (const row of rows) {
         const name = row.job || 'Unassigned';
@@ -5051,6 +5068,8 @@
         segments.forEach((segment, i) => segment.setAttribute('opacity', i === index ? '1' : '.65'));
         document.getElementById('allocation-selected').textContent = group.name;
         document.getElementById('allocation-share').textContent = `${group.rows.length} of ${rows.length} allocations · ${Math.round(group.rows.length / rows.length * 100)}%`;
+        const km = allocationMileage(vehicleMileageLogs, group.name.toLowerCase(), period, fleetReportDate.format(new Date()));
+        document.getElementById('allocation-mileage').textContent = km.toLocaleString() + ' km';
         document.getElementById('allocation-entries').innerHTML = group.rows.map(row => `<li class="py-2 text-xs break-words"><strong class="text-white">${escapeJobCardHtml([row.asset_id, row.asset].filter(Boolean).join(' · ') || 'Asset')}</strong><div class="text-zinc-400">${escapeJobCardHtml(row.assignee || 'Unassigned')} · ${escapeJobCardHtml(fleetReportTimestamp(row.allocated_at))}</div></li>`).join('');
       }
       let offset = 0;

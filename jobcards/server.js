@@ -565,10 +565,18 @@ async function handleCartrackStatus(req, res, vehicleId) {
   }
 }
 
-async function handleAllocationOverview(req, res, period) {
+async function handleAllocationOverview(req, res, {period, from, to}) {
   const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
   if (!token || token.length > 256) return send(res, 401, {error: 'Sign in to view allocations.'});
-  if (!['day', 'week', 'month'].includes(period)) return send(res, 400, {error: 'Select Day, Week or Month.'});
+  const isDate = value => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(value + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value && value >= '0001-01-01';
+  };
+  const custom = from !== null || to !== null;
+  if (custom ? !isDate(from) || !isDate(to) || from > to : !['day', 'week', 'month'].includes(period)) {
+    return send(res, 400, {error: 'Select a valid allocation date range.'});
+  }
   try {
     const session = await pool.query(`
       SELECT public.ug_has_perm(a.role, a.permissions, 'canViewDashboard') AS allowed
@@ -583,9 +591,10 @@ async function handleAllocationOverview(req, res, period) {
       FROM public.activity_logs
       WHERE UPPER(BTRIM(action)) IN ('SIGN OUT', 'SIGN-OUT', 'CHECK OUT', 'CHECK-OUT')
         AND COALESCE(timestamp, created_at) >=
-          (date_trunc($1, NOW() AT TIME ZONE 'Africa/Johannesburg') AT TIME ZONE 'Africa/Johannesburg')
+          (COALESCE($2::date::timestamp, date_trunc($1::text, NOW() AT TIME ZONE 'Africa/Johannesburg')) AT TIME ZONE 'Africa/Johannesburg')
+        AND ($3::date IS NULL OR COALESCE(timestamp, created_at) < (($3::date + 1)::timestamp AT TIME ZONE 'Africa/Johannesburg'))
         AND COALESCE(timestamp, created_at) <= NOW()
-      ORDER BY allocated_at DESC, id DESC`, [period]);
+      ORDER BY allocated_at DESC, id DESC`, [custom ? null : period, from, to]);
     const rows = result.rows.map(row => ({
       ...row, job: row.job.replace(/\s+(?:\(\d+d\)|\[Start: [\d.,\s]+ km\])$/i, '').trim()
     }));
@@ -600,8 +609,8 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && req.url === '/submit') return handleSubmit(req, res);
   if (req.method === 'POST' && req.url === '/unsigned-pdf') return handleSubmit(req, res, true);
   if (req.method === 'GET' && req.url.split('?')[0] === '/allocations') {
-    const period = new URL(req.url, 'http://localhost').searchParams.get('period');
-    return handleAllocationOverview(req, res, period);
+    const params = new URL(req.url, 'http://localhost').searchParams;
+    return handleAllocationOverview(req, res, {period: params.get('period'), from: params.get('from'), to: params.get('to')});
   }
   if (req.method === 'GET' && req.url.split('?')[0] === '/cartrack/status') {
     const vehicleId = new URL(req.url, 'http://localhost').searchParams.get('vehicle') || 'UG-VEH-104';

@@ -598,12 +598,26 @@
             <h2 id="allocation-overview-title" class="text-lg font-bold text-white">Allocation overview</h2>
             <p class="text-xs text-zinc-400">Recorded sign-outs by Job / Site · South Africa time</p>
           </div>
-          <div id="allocation-periods" class="flex flex-wrap gap-1" aria-label="Allocation period">
-            <button type="button" data-period="day" aria-pressed="false" onclick="loadAllocationOverview('day')" class="rounded-lg px-3 py-2 text-sm">Day</button>
-            <button type="button" data-period="week" aria-pressed="true" onclick="loadAllocationOverview('week')" class="rounded-lg px-3 py-2 text-sm">Week</button>
-            <button type="button" data-period="month" aria-pressed="false" onclick="loadAllocationOverview('month')" class="rounded-lg px-3 py-2 text-sm">Month</button>
-          </div>
+          <label class="text-xs text-zinc-300">Period
+            <select id="allocation-period" onchange="loadAllocationOverview()" class="jobcard-input mt-1">
+              <option value="day">Today</option>
+              <option value="yesterday">Yesterday</option>
+              <option value="week" selected>This week</option>
+              <option value="fortnight">Last 2 weeks</option>
+              <option value="month">This month</option>
+              <option value="last-month">Last month</option>
+              <option value="custom">Custom dates</option>
+            </select>
+          </label>
         </div>
+        <form id="allocation-custom-dates" hidden onsubmit="event.preventDefault(); loadAllocationOverview()" class="space-y-2">
+          <div class="flex flex-wrap items-end gap-3">
+            <label class="text-xs text-zinc-300">From<input id="allocation-from" type="date" required class="jobcard-input jobcard-date" /></label>
+            <label class="text-xs text-zinc-300">To<input id="allocation-to" type="date" required class="jobcard-input jobcard-date" /></label>
+            <button type="submit" class="rounded-lg bg-[#C41E3A] px-3 py-2 text-sm font-semibold text-white">Apply dates</button>
+          </div>
+        </form>
+        <p id="allocation-date-range" class="text-xs text-zinc-400"></p>
         <p id="allocation-status" class="text-sm text-zinc-400" aria-live="polite"></p>
         <div id="allocation-content" class="hidden grid grid-cols-1 gap-4 lg:grid-cols-[1.35fr_1fr]">
           <div class="min-w-0 rounded-xl border border-zinc-800 bg-zinc-950/50 p-3">
@@ -4996,25 +5010,54 @@
       }).join('') : '<div class="rounded-xl border border-zinc-800 p-4 text-center text-xs text-zinc-500">No transactions recorded yet.</div>';
     }
 
-    let allocationPeriod = 'week';
     let allocationRequest = 0;
 
-    async function loadAllocationOverview(period = allocationPeriod) {
-      allocationPeriod = period;
+    function allocationDateRange(period, today) {
+      const weekday = new Date(today + 'T00:00:00Z').getUTCDay();
+      const monthStart = today.slice(0, 7) + '-01';
+      switch (period) {
+        case 'yesterday': {
+          const yesterday = shiftFleetDate(today, -1);
+          return {from: yesterday, to: yesterday};
+        }
+        case 'week': return {from: shiftFleetDate(today, -((weekday + 6) % 7)), to: today};
+        case 'fortnight': return {from: shiftFleetDate(today, -13), to: today};
+        case 'month': return {from: monthStart, to: today};
+        case 'last-month': {
+          const lastDay = shiftFleetDate(monthStart, -1);
+          return {from: lastDay.slice(0, 7) + '-01', to: lastDay};
+        }
+        default: return {from: today, to: today};
+      }
+    }
+
+    async function loadAllocationOverview() {
       const request = ++allocationRequest;
       const token = sessionToken;
       const status = document.getElementById('allocation-status');
       const content = document.getElementById('allocation-content');
-      for (const button of document.querySelectorAll('#allocation-periods button')) {
-        const selected = button.dataset.period === period;
-        button.setAttribute('aria-pressed', selected);
-        button.classList.toggle('bg-[#C41E3A]', selected);
-      }
+      const period = document.getElementById('allocation-period').value;
+      const custom = period === 'custom';
+      const today = fleetReportDate.format(new Date());
+      const fromInput = document.getElementById('allocation-from');
+      const toInput = document.getElementById('allocation-to');
+      const caption = document.getElementById('allocation-date-range');
+      document.getElementById('allocation-custom-dates').hidden = !custom;
+      fromInput.max = toInput.max = today;
+      if (!fromInput.value) fromInput.value = allocationDateRange('week', today).from;
+      if (!toInput.value) toInput.value = today;
+      const range = custom ? {from: fromInput.value, to: toInput.value} : allocationDateRange(period, today);
       content.classList.add('hidden');
+      if (!range.from || !range.to || range.from > range.to || range.to > today) {
+        caption.textContent = '';
+        status.textContent = 'Choose a valid start and end date up to today.';
+        return;
+      }
+      caption.textContent = range.from === range.to ? range.from : range.from + ' to ' + range.to;
       status.textContent = token ? 'Loading allocations…' : 'Connect to the server to view allocation history.';
       if (!token) return;
       try {
-        const response = await fetch('/jobcards/api/allocations?period=' + period, {headers: {Authorization: 'Bearer ' + token}});
+        const response = await fetch('/jobcards/api/allocations?' + new URLSearchParams(range), {headers: {Authorization: 'Bearer ' + token}});
         const data = await response.json();
         if (request !== allocationRequest || token !== sessionToken) return;
         if (response.status === 401) { handleSessionExpired(); return; }
@@ -5023,7 +5066,7 @@
           status.textContent = 'No sign-outs recorded for this period.';
           return;
         }
-        renderAllocationOverview(data.rows, period);
+        renderAllocationOverview(data.rows, range);
         status.textContent = '';
         content.classList.remove('hidden');
       } catch (error) {
@@ -5031,20 +5074,17 @@
       }
     }
 
-    function allocationMileage(trips, site, period, today) {
-      const weekday = new Date(today + 'T00:00:00Z').getUTCDay();
-      const start = period === 'month' ? today.slice(0, 7) + '-01'
-        : period === 'week' ? shiftFleetDate(today, -((weekday + 6) % 7)) : today;
+    function allocationMileage(trips, site, {from, to}) {
       return trips.reduce((total, trip) => {
         const job = String(trip.jobRef || '').trim().toLowerCase() || 'unassigned';
         const returned = new Date(trip.returnTime);
         if (job !== site || !trip.returnTime || !Number.isFinite(returned.getTime())) return total;
         const date = fleetReportDate.format(returned);
-        return date >= start && date <= today ? total + (Number(trip.distanceKm) || 0) : total;
+        return date >= from && date <= to ? total + (Number(trip.distanceKm) || 0) : total;
       }, 0);
     }
 
-    function renderAllocationOverview(rows, period) {
+    function renderAllocationOverview(rows, range) {
       const groups = new Map();
       for (const row of rows) {
         const name = row.job || 'Unassigned';
@@ -5068,7 +5108,7 @@
         segments.forEach((segment, i) => segment.setAttribute('opacity', i === index ? '1' : '.65'));
         document.getElementById('allocation-selected').textContent = group.name;
         document.getElementById('allocation-share').textContent = `${group.rows.length} of ${rows.length} allocations · ${Math.round(group.rows.length / rows.length * 100)}%`;
-        const km = allocationMileage(vehicleMileageLogs, group.name.toLowerCase(), period, fleetReportDate.format(new Date()));
+        const km = allocationMileage(vehicleMileageLogs, group.name.toLowerCase(), range);
         document.getElementById('allocation-mileage').textContent = km.toLocaleString() + ' km';
         document.getElementById('allocation-entries').innerHTML = group.rows.map(row => `<li class="py-2 text-xs break-words"><strong class="text-white">${escapeJobCardHtml([row.asset_id, row.asset].filter(Boolean).join(' · ') || 'Asset')}</strong><div class="text-zinc-400">${escapeJobCardHtml(row.assignee || 'Unassigned')} · ${escapeJobCardHtml(fleetReportTimestamp(row.allocated_at))}</div></li>`).join('');
       }

@@ -625,13 +625,9 @@
           </div>
         </div>
       </section>
-      <section id="dashboard-fleet-tracking" class="hidden rounded-2xl border border-zinc-800 bg-[#18181B] p-4 space-y-2">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="font-bold text-white">Fleet tracking · UG-VEH-104</h3>
-          <button type="button" data-cartrack-refresh onclick="refreshFleetCartrack()" class="rounded-lg bg-zinc-800 px-3 py-2 text-xs font-semibold text-sky-300 disabled:opacity-50">Check location</button>
-        </div>
-        <p id="dashboard-vehicle-state" class="text-xs text-zinc-400"></p>
-        <p data-cartrack-result class="text-xs text-zinc-300 break-words" aria-live="polite"></p>
+      <section id="dashboard-fleet-tracking" class="hidden rounded-2xl border border-zinc-800 bg-[#18181B] p-4 space-y-3">
+        <h3 class="font-bold text-white">Fleet tracking</h3>
+        <div id="dashboard-tracking-vehicles" class="grid gap-2 sm:grid-cols-2"></div>
       </section>
       <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div class="bg-[#18181B] border border-zinc-800 p-4 rounded-xl shadow">
@@ -2646,7 +2642,8 @@
     window.handleStaffLogin = handleStaffLogin;
 
     function lockAndSwitchUser() {
-      fleetCartrackStatus = null;
+      fleetCartrackStatus.clear();
+      fleetCartrackRequests.clear();
       stopCamera();
       if (sessionToken) {
         const oldToken = sessionToken;
@@ -5080,14 +5077,12 @@
     }
 
     function renderCheckoutsList() {
-      const pilot = tools.find(vehicle => vehicle.id === 'UG-VEH-104' && vehicle.category === 'Fleet / Vehicle');
-      const showTracking = pilot && sessionToken && ['Master Admin', 'Manager'].includes(getEffectiveRoleName());
+      const trackingVehicles = tools.filter(vehicle => vehicle.category === 'Fleet / Vehicle');
+      const showTracking = trackingVehicles.length && canViewCartrack();
       document.getElementById('dashboard-fleet-tracking').classList.toggle('hidden', !showTracking);
-      if (showTracking) {
-        document.getElementById('dashboard-vehicle-state').textContent = pilot.status === 'Checked Out'
-          ? `Out on the road · ${pilot.currentHolder || 'Driver unassigned'}` : 'In the Yard';
-        renderFleetCartrackStatus();
-      }
+      document.getElementById('dashboard-tracking-vehicles').innerHTML = showTracking
+        ? trackingVehicles.map(vehicle => cartrackPanel(vehicle, true)).join('') : '';
+      if (showTracking) renderFleetCartrackStatus();
       const container = document.getElementById('active-checkouts-container');
       if (!container) return;
 
@@ -5320,23 +5315,48 @@
     }
     window.renderFleetDashboard = renderFleetDashboard;
 
-    let fleetCartrackStatus;
-    let fleetCartrackRequest;
+    const fleetCartrackStatus = new Map();
+    const fleetCartrackRequests = new Map();
 
-    function renderFleetCartrackStatus() {
-      for (const result of document.querySelectorAll('[data-cartrack-result]')) {
-        renderCartrackPanel(result, result.parentElement.querySelector('[data-cartrack-refresh]'));
-      }
+    function canViewCartrack() {
+      return Boolean(sessionToken && ['Master Admin', 'Manager'].includes(getEffectiveRoleName()));
     }
 
-    function renderCartrackPanel(result, button) {
-      button.disabled = fleetCartrackRequest?.token === sessionToken;
+    function cartrackPanel(vehicle, dashboard = false) {
+      const title = dashboard ? vehicle.id + ' · ' + vehicle.name : 'Cartrack';
+      const state = vehicle.status === 'Checked Out' ? 'Out on the road' : 'In the Yard';
+      return `<section data-cartrack-vehicle="${escapeJobCardHtml(vehicle.id)}" class="mt-2 min-w-0 rounded-lg border border-zinc-800 bg-zinc-900/90 p-2 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <strong class="break-words text-zinc-200">${escapeJobCardHtml(title)}</strong>
+          <button data-cartrack-refresh type="button" onclick="refreshFleetCartrack(this.closest('[data-cartrack-vehicle]').dataset.cartrackVehicle)" class="rounded bg-zinc-800 px-2 py-1 font-semibold text-sky-300 disabled:opacity-50">Check location</button>
+        </div>
+        ${dashboard ? `<p class="text-zinc-400">${state}</p>` : ''}
+        <p data-cartrack-result class="mt-1 break-words text-zinc-300" aria-live="polite"></p>
+        <a data-cartrack-map hidden target="_blank" rel="noopener noreferrer" class="mt-2 text-sky-300 underline">Open in Maps</a>
+      </section>`;
+    }
+
+    function renderFleetCartrackStatus() {
+      for (const panel of document.querySelectorAll('[data-cartrack-vehicle]')) renderCartrackPanel(panel);
+    }
+
+    function renderCartrackPanel(panel) {
+      const vehicleId = panel.dataset.cartrackVehicle;
+      const result = panel.querySelector('[data-cartrack-result]');
+      const button = panel.querySelector('[data-cartrack-refresh]');
+      const map = panel.querySelector('[data-cartrack-map]');
+      map.hidden = true;
+      map.removeAttribute('href');
+      button.disabled = fleetCartrackRequests.has(vehicleId);
       if (button.disabled) {
         result.textContent = 'Checking Cartrack…';
         return;
       }
-      const entry = fleetCartrackStatus;
-      if (!entry || entry.token !== sessionToken) return;
+      const entry = fleetCartrackStatus.get(vehicleId);
+      if (!canViewCartrack() || !entry || entry.token !== sessionToken) {
+        result.textContent = '';
+        return;
+      }
       if (entry.error) {
         result.textContent = entry.error;
         return;
@@ -5348,24 +5368,28 @@
       const timestamp = updatedAt?.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00');
       const reported = timestamp && /(?:Z|[+-]\d{2}:\d{2})$/.test(timestamp) ? fleetReportTimestamp(timestamp) : '—';
       result.textContent = `${state} · ${position} · Last reported ${reported}`;
+      if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+        map.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(latitude + ',' + longitude);
+        map.hidden = false;
+      }
     }
 
-    async function refreshFleetCartrack() {
+    async function refreshFleetCartrack(vehicleId) {
       const token = sessionToken;
-      if (!token || fleetCartrackRequest?.token === token) return;
-      const request = {token};
-      fleetCartrackRequest = request;
+      if (!canViewCartrack() || fleetCartrackRequests.has(vehicleId)) return;
+      const request = {};
+      fleetCartrackRequests.set(vehicleId, request);
       renderFleetCartrackStatus();
       try {
-        const response = await fetch('/jobcards/api/cartrack/status', {headers: {Authorization: 'Bearer ' + token}});
+        const response = await fetch('/jobcards/api/cartrack/status?vehicle=' + encodeURIComponent(vehicleId), {headers: {Authorization: 'Bearer ' + token}});
         const data = await response.json();
         if (token !== sessionToken) return;
         if (response.status === 401) { handleSessionExpired(); return; }
-        fleetCartrackStatus = response.ok ? {token, data} : {token, error: data.error || 'Cartrack status unavailable.'};
+        fleetCartrackStatus.set(vehicleId, response.ok ? {token, data} : {token, error: data.error || 'Cartrack status unavailable.'});
       } catch {
-        if (token === sessionToken) fleetCartrackStatus = {token, error: 'Cartrack status unavailable.'};
+        if (token === sessionToken) fleetCartrackStatus.set(vehicleId, {token, error: 'Cartrack status unavailable.'});
       } finally {
-        if (fleetCartrackRequest === request) fleetCartrackRequest = null;
+        if (fleetCartrackRequests.get(vehicleId) === request) fleetCartrackRequests.delete(vehicleId);
         if (token === sessionToken) renderFleetCartrackStatus();
       }
     }
@@ -5448,14 +5472,7 @@
                   <span class="text-zinc-400">Odometer:</span>
                   <span class="font-extrabold text-emerald-400">${odo} km</span>
                 </div>
-                ${v.id === 'UG-VEH-104' && sessionToken && ['Master Admin', 'Manager'].includes(getEffectiveRoleName()) ? `
-                  <section class="mt-2 rounded-lg border border-zinc-800 bg-zinc-900/90 p-2 text-xs">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                      <strong class="text-zinc-200">Cartrack · BF02NCZN</strong>
-                      <button data-cartrack-refresh type="button" onclick="refreshFleetCartrack()" class="rounded bg-zinc-800 px-2 py-1 font-semibold text-sky-300 disabled:opacity-50">Check location</button>
-                    </div>
-                    <p data-cartrack-result class="mt-1 break-words text-zinc-300" aria-live="polite"></p>
-                  </section>` : ''}
+                ${canViewCartrack() ? cartrackPanel(v) : ''}
                 ${isOut ? `
                   <div class="mt-2 text-[11px] text-zinc-300 space-y-0.5">
                     <div class="break-words"><i class="fa-solid fa-user-tie text-[#C41E3A] mr-1"></i> Driver: <strong>${v.currentHolder}</strong></div>

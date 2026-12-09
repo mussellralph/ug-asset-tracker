@@ -488,13 +488,12 @@ async function handleHistory(req, res, downloadId = null) {
   }
 }
 
-const cartrackRegistration = 'BF02NCZN';
-let cartrackRequest;
-let cartrackCache;
+const cartrackRequests = new Map();
+const cartrackCache = new Map();
 
-async function fetchCartrackStatus(username, password) {
+async function fetchCartrackStatus(username, password, registration) {
   const url = new URL('https://fleetapi-za.cartrack.com/rest/vehicles/status');
-  url.searchParams.set('filter[registration]', cartrackRegistration);
+  url.searchParams.set('filter[registration]', registration);
   const response = await fetch(url, {
     headers: {Accept: 'application/json', Authorization: 'Basic ' + Buffer.from(username + ':' + password).toString('base64')},
     signal: AbortSignal.timeout(8000),
@@ -506,8 +505,9 @@ async function fetchCartrackStatus(username, password) {
   }
   const payload = await response.json();
   if (!Array.isArray(payload.data)) throw new Error('Cartrack returned an unexpected response.');
-  const matches = payload.data.filter(row => String(row.registration || '').toUpperCase().replace(/\s+/g, '') === cartrackRegistration);
-  if (matches.length !== 1) throw new Error('Cartrack did not return exactly one matching BF02NCZN record.');
+  const matches = payload.data.filter(row => String(row.registration || '').toUpperCase().replace(/\s+/g, '') === registration);
+  if (!matches.length) throw new Error('Cartrack has no matching vehicle for this registration. Check the credential’s vehicle access.');
+  if (matches.length > 1) throw new Error('Cartrack returned multiple exact matches for this registration.');
   const vehicle = matches[0];
   const {latitude, longitude, updated} = vehicle.location || {};
   const hasPosition = Number.isFinite(latitude) && Math.abs(latitude) <= 90
@@ -522,7 +522,7 @@ async function fetchCartrackStatus(username, password) {
   return status;
 }
 
-async function handleCartrackStatus(req, res) {
+async function handleCartrackStatus(req, res, vehicleId) {
   const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
   if (!token || token.length > 256) return send(res, 401, {error: 'Sign in to view Cartrack status.'});
   try {
@@ -534,19 +534,32 @@ async function handleCartrackStatus(req, res) {
     if (!['Master Admin', 'Manager'].includes(session.rows[0].role)) return send(res, 403, {error: 'Manager access is required to view vehicle locations.'});
     const {CARTRACK_API_USERNAME: username, CARTRACK_API_PASSWORD: password} = process.env;
     if (!username || !password) return send(res, 503, {error: 'Cartrack credentials have not been configured on TrueNAS.'});
-    if (!cartrackCache || Date.now() >= cartrackCache.expires) {
-      if (!cartrackRequest) {
-        cartrackRequest = fetchCartrackStatus(username, password)
-          .then(status => { cartrackCache = {status, expires: Date.now() + 30000}; })
-          .finally(() => { cartrackRequest = null; });
+    const vehicles = await pool.query("SELECT name, condition_notes, notes FROM public.tools WHERE id = $1 AND category = 'Fleet / Vehicle'", [vehicleId]);
+    if (!vehicles.rowCount) return send(res, 404, {error: 'Fleet vehicle not found.'});
+    const vehicle = vehicles.rows[0];
+    const metadata = (vehicle.condition_notes || vehicle.notes || '').match(/\[REG:([^\]]+)\]/)?.[1];
+    const nameRegistration = vehicle.name.match(/\(([A-Z0-9][A-Z0-9 -]{2,14})\)\s*$/i)?.[1];
+    const registration = String(metadata || nameRegistration || '').toUpperCase().replace(/\s+/g, '');
+    if (!/^(?=.*\d)[A-Z0-9-]{3,15}$/.test(registration)) {
+      return send(res, 422, {error: 'Add a registration to this fleet vehicle to check its Cartrack location.'});
+    }
+    for (const [key, entry] of cartrackCache) {
+      if (Date.now() >= entry.expires) cartrackCache.delete(key);
+    }
+    if (!cartrackCache.has(registration)) {
+      if (!cartrackRequests.has(registration)) {
+        const request = fetchCartrackStatus(username, password, registration)
+          .then(status => { cartrackCache.set(registration, {status, expires: Date.now() + 30000}); })
+          .finally(() => cartrackRequests.delete(registration));
+        cartrackRequests.set(registration, request);
       }
-      try { await cartrackRequest; }
+      try { await cartrackRequests.get(registration); }
       catch (error) {
         const message = error.message.startsWith('Cartrack ') ? error.message : 'Could not reach Cartrack. Try again.';
         return send(res, 502, {error: message});
       }
     }
-    return send(res, 200, cartrackCache.status);
+    return send(res, 200, cartrackCache.get(registration).status);
   } catch {
     return send(res, 500, {error: 'Could not verify access to Cartrack status.'});
   }
@@ -590,7 +603,11 @@ const server = http.createServer(async (req, res) => {
     const period = new URL(req.url, 'http://localhost').searchParams.get('period');
     return handleAllocationOverview(req, res, period);
   }
-  if (req.method === 'GET' && req.url === '/cartrack/status') return handleCartrackStatus(req, res);
+  if (req.method === 'GET' && req.url.split('?')[0] === '/cartrack/status') {
+    const vehicleId = new URL(req.url, 'http://localhost').searchParams.get('vehicle') || 'UG-VEH-104';
+    if (vehicleId.length > 100) return send(res, 400, {error: 'Invalid vehicle ID.'});
+    return handleCartrackStatus(req, res, vehicleId);
+  }
   if (req.method === 'GET' && req.url === '/history') return handleHistory(req, res);
   if (req.method === 'GET') {
     const route = req.url.split('?')[0];

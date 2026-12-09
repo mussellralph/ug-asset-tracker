@@ -732,10 +732,15 @@
         </div>
         <div class="bg-[#18181B] border border-zinc-800 p-4 rounded-xl shadow">
           <div class="text-xs font-medium text-zinc-400 flex items-center justify-between">
-            <span>Total Logged Distance</span>
+            <span>Logged Distance</span>
             <i class="fa-solid fa-gauge-Simple-high text-emerald-400"></i>
           </div>
-          <div id="fleet-stat-km" class="text-2xl font-extrabold text-emerald-400 mt-1">0 km</div>
+          <dl class="mt-2 space-y-1 text-xs text-zinc-300">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-2"><dt>Total</dt><dd id="fleet-stat-km" class="text-lg font-extrabold text-emerald-400">0 km</dd></div>
+            <div class="flex flex-wrap justify-between gap-x-2"><dt>This week</dt><dd id="fleet-stat-km-week" class="font-semibold">0 km</dd></div>
+            <div class="flex flex-wrap justify-between gap-x-2"><dt>This Month</dt><dd id="fleet-stat-km-month" class="font-semibold">0 km</dd></div>
+            <div class="flex flex-wrap justify-between gap-x-2"><dt>Last Month</dt><dd id="fleet-stat-km-last-month" class="font-semibold">0 km</dd></div>
+          </dl>
         </div>
         <div class="bg-[#18181B] border border-zinc-800 p-4 rounded-xl shadow">
           <div class="text-xs font-medium text-zinc-400 flex items-center justify-between">
@@ -5202,7 +5207,10 @@
 
       document.getElementById('fleet-stat-total').innerText = fleetVehicles.length;
       document.getElementById('fleet-stat-out').innerText = outVehicles.length;
-      document.getElementById('fleet-stat-km').innerText = `${totalKm.toLocaleString()} km`;
+      const distance = fleetDistancePeriods(vehicleMileageLogs, fleetReportDate.format(new Date()));
+      for (const [suffix, km] of [['', totalKm], ['-week', distance.week], ['-month', distance.month], ['-last-month', distance.lastMonth]]) {
+        document.getElementById('fleet-stat-km' + suffix).textContent = `${km.toLocaleString()} km`;
+      }
       document.getElementById('fleet-stat-split').innerText = `${busKm.toLocaleString()} km Bus / ${privKm.toLocaleString()} km Priv`;
 
       // Populate filter dropdowns while preserving selection
@@ -5397,6 +5405,25 @@
       const value = new Date(date + 'T00:00:00Z');
       value.setUTCDate(value.getUTCDate() + days);
       return value.toISOString().slice(0, 10);
+    }
+
+    function fleetDistancePeriods(trips, today) {
+      const weekday = new Date(today + 'T00:00:00Z').getUTCDay();
+      const weekStart = shiftFleetDate(today, -((weekday + 6) % 7));
+      const monthStart = today.slice(0, 7) + '-01';
+      const lastMonth = shiftFleetDate(monthStart, -1).slice(0, 7);
+      const totals = {week: 0, month: 0, lastMonth: 0};
+      for (const trip of trips) {
+        const time = new Date(trip.returnTime);
+        if (!trip.returnTime || !Number.isFinite(time.getTime())) continue;
+        const date = fleetReportDate.format(time);
+        const km = Number(trip.distanceKm) || 0;
+        if (date > today) continue;
+        if (date >= weekStart) totals.week += km;
+        if (date >= monthStart) totals.month += km;
+        else if (date.slice(0, 7) === lastMonth) totals.lastMonth += km;
+      }
+      return totals;
     }
 
     function fleetTripTotals(trips) {

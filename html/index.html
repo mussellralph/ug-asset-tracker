@@ -2605,6 +2605,7 @@
     window.handleStaffLogin = handleStaffLogin;
 
     function lockAndSwitchUser() {
+      fleetCartrackStatus = null;
       stopCamera();
       if (sessionToken) {
         const oldToken = sessionToken;
@@ -5183,6 +5184,53 @@
     }
     window.renderFleetDashboard = renderFleetDashboard;
 
+    let fleetCartrackStatus;
+    let fleetCartrackRequest;
+
+    function renderFleetCartrackStatus() {
+      const result = document.getElementById('fleet-cartrack-result');
+      if (!result) return;
+      const button = document.getElementById('fleet-cartrack-refresh');
+      button.disabled = fleetCartrackRequest?.token === sessionToken;
+      if (button.disabled) {
+        result.textContent = 'Checking Cartrack…';
+        return;
+      }
+      const entry = fleetCartrackStatus;
+      if (!entry || entry.token !== sessionToken) return;
+      if (entry.error) {
+        result.textContent = entry.error;
+        return;
+      }
+      const {ignition, latitude, longitude, updatedAt} = entry.data;
+      const position = latitude === null || longitude === null
+        ? 'Location unavailable' : `Last known location ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+      const state = ignition === null ? 'Ignition unknown' : ignition ? 'Ignition on' : 'Ignition off';
+      const timestamp = updatedAt?.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00');
+      const reported = timestamp && /(?:Z|[+-]\d{2}:\d{2})$/.test(timestamp) ? fleetReportTimestamp(timestamp) : '—';
+      result.textContent = `${state} · ${position} · Last reported ${reported}`;
+    }
+
+    async function refreshFleetCartrack() {
+      const token = sessionToken;
+      if (!token || fleetCartrackRequest?.token === token) return;
+      const request = {token};
+      fleetCartrackRequest = request;
+      renderFleetCartrackStatus();
+      try {
+        const response = await fetch('/jobcards/api/cartrack/status', {headers: {Authorization: 'Bearer ' + token}});
+        const data = await response.json();
+        if (token !== sessionToken) return;
+        if (response.status === 401) { handleSessionExpired(); return; }
+        fleetCartrackStatus = response.ok ? {token, data} : {token, error: data.error || 'Cartrack status unavailable.'};
+      } catch {
+        if (token === sessionToken) fleetCartrackStatus = {token, error: 'Cartrack status unavailable.'};
+      } finally {
+        if (fleetCartrackRequest === request) fleetCartrackRequest = null;
+        if (token === sessionToken) renderFleetCartrackStatus();
+      }
+    }
+
     function renderFleetAndMileageView() {
       const fleetGrid = document.getElementById('fleet-vehicles-grid');
       const logTbody = document.getElementById('mileage-logbook-tbody');
@@ -5261,6 +5309,14 @@
                   <span class="text-zinc-400">Odometer:</span>
                   <span class="font-extrabold text-emerald-400">${odo} km</span>
                 </div>
+                ${v.id === 'UG-VEH-104' && sessionToken && ['Master Admin', 'Manager'].includes(getEffectiveRoleName()) ? `
+                  <section class="mt-2 rounded-lg border border-zinc-800 bg-zinc-900/90 p-2 text-xs">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <strong class="text-zinc-200">Cartrack · BF02NCZN</strong>
+                      <button id="fleet-cartrack-refresh" type="button" onclick="refreshFleetCartrack()" class="rounded bg-zinc-800 px-2 py-1 font-semibold text-sky-300 disabled:opacity-50">Check location</button>
+                    </div>
+                    <p id="fleet-cartrack-result" class="mt-1 break-words text-zinc-300" aria-live="polite"></p>
+                  </section>` : ''}
                 ${isOut ? `
                   <div class="mt-2 text-[11px] text-zinc-300 space-y-0.5">
                     <div class="break-words"><i class="fa-solid fa-user-tie text-[#C41E3A] mr-1"></i> Driver: <strong>${v.currentHolder}</strong></div>
@@ -5289,6 +5345,8 @@
           `;
         }).join('');
       }
+
+      renderFleetCartrackStatus();
 
       // Filter & Render Mileage Logbook Table
       const selVeh = vehFilter?.value || 'all';

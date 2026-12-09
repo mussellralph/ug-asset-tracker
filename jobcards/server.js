@@ -488,10 +488,75 @@ async function handleHistory(req, res, downloadId = null) {
   }
 }
 
+const cartrackRegistration = 'BF02NCZN';
+let cartrackRequest;
+let cartrackCache;
+
+async function fetchCartrackStatus(username, password) {
+  const url = new URL('https://fleetapi-za.cartrack.com/rest/vehicles/status');
+  url.searchParams.set('filter[registration]', cartrackRegistration);
+  const response = await fetch(url, {
+    headers: {Accept: 'application/json', Authorization: 'Basic ' + Buffer.from(username + ':' + password).toString('base64')},
+    signal: AbortSignal.timeout(8000),
+    redirect: 'error'
+  });
+  if (!response.ok) {
+    if ([401, 403].includes(response.status)) throw new Error('Cartrack rejected the API credentials or permissions.');
+    throw new Error('Cartrack is temporarily unavailable.');
+  }
+  const payload = await response.json();
+  if (!Array.isArray(payload.data)) throw new Error('Cartrack returned an unexpected response.');
+  const matches = payload.data.filter(row => String(row.registration || '').toUpperCase().replace(/\s+/g, '') === cartrackRegistration);
+  if (matches.length !== 1) throw new Error('Cartrack did not return exactly one matching BF02NCZN record.');
+  const vehicle = matches[0];
+  const {latitude, longitude, updated} = vehicle.location || {};
+  const hasPosition = Number.isFinite(latitude) && Math.abs(latitude) <= 90
+    && Number.isFinite(longitude) && Math.abs(longitude) <= 180;
+  const timestamp = typeof updated === 'string' ? updated : vehicle.event_ts;
+  const status = {
+    ignition: typeof vehicle.ignition === 'boolean' ? vehicle.ignition : null,
+    latitude: hasPosition ? latitude : null,
+    longitude: hasPosition ? longitude : null,
+    updatedAt: typeof timestamp === 'string' ? timestamp : null
+  };
+  return status;
+}
+
+async function handleCartrackStatus(req, res) {
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+  if (!token || token.length > 256) return send(res, 401, {error: 'Sign in to view Cartrack status.'});
+  try {
+    const session = await pool.query(`
+      SELECT a.role FROM public.staff_sessions s
+      JOIN public.staff_accounts a ON a.name = s.staff_name
+      WHERE s.token = $1 AND s.expires_at > NOW() AND a.active IS TRUE LIMIT 1`, [token]);
+    if (!session.rowCount) return send(res, 401, {error: 'Your sign-in session expired.'});
+    if (!['Master Admin', 'Manager'].includes(session.rows[0].role)) return send(res, 403, {error: 'Manager access is required to view vehicle locations.'});
+    const {CARTRACK_API_USERNAME: username, CARTRACK_API_PASSWORD: password} = process.env;
+    if (!username || !password) return send(res, 503, {error: 'Cartrack credentials have not been configured on TrueNAS.'});
+    if (!cartrackCache || Date.now() >= cartrackCache.expires) {
+      if (!cartrackRequest) {
+        cartrackRequest = fetchCartrackStatus(username, password)
+          .then(status => { cartrackCache = {status, expires: Date.now() + 30000}; })
+          .finally(() => { cartrackRequest = null; });
+      }
+      try { await cartrackRequest; }
+      catch (error) {
+        const message = error.message.startsWith('Cartrack ') ? error.message : 'Could not reach Cartrack. Try again.';
+        return send(res, 502, {error: message});
+      }
+    }
+    return send(res, 200, cartrackCache.status);
+  } catch {
+    return send(res, 500, {error: 'Could not verify access to Cartrack status.'});
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/healthz') return send(res, 200, { ok: true });
   if (req.method === 'POST' && req.url === '/submit') return handleSubmit(req, res);
   if (req.method === 'POST' && req.url === '/unsigned-pdf') return handleSubmit(req, res, true);
+  if (req.method === 'GET' && req.url === '/cartrack/status') return handleCartrackStatus(req, res);
   if (req.method === 'GET' && req.url === '/history') return handleHistory(req, res);
   if (req.method === 'GET') {
     const route = req.url.split('?')[0];

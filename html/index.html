@@ -617,9 +617,6 @@
             <button type="submit" class="rounded-lg bg-[#C41E3A] px-3 py-2 text-sm font-semibold text-white">Apply dates</button>
           </div>
         </form>
-        <label class="block max-w-xs text-xs text-zinc-300">Job number
-          <input id="allocation-job-filter" type="search" oninput="applyAllocationJobFilter()" placeholder="Search job number or site" class="jobcard-input" />
-        </label>
         <p id="allocation-date-range" class="text-xs text-zinc-400"></p>
         <p id="allocation-status" class="text-sm text-zinc-400" aria-live="polite"></p>
         <div id="allocation-content" class="hidden grid grid-cols-1 gap-4 lg:grid-cols-[1.35fr_1fr]">
@@ -2663,8 +2660,6 @@
     window.handleStaffLogin = handleStaffLogin;
 
     function lockAndSwitchUser() {
-      allocationReport = null;
-      document.getElementById('allocation-job-filter').value = '';
       fleetCartrackStatus.clear();
       fleetCartrackRequests.clear();
       stopCamera();
@@ -5016,7 +5011,6 @@
     }
 
     let allocationRequest = 0;
-    let allocationReport;
 
     function allocationDateRange(period, today) {
       const weekday = new Date(today + 'T00:00:00Z').getUTCDay();
@@ -5038,7 +5032,6 @@
     }
 
     async function loadAllocationOverview() {
-      allocationReport = null;
       const request = ++allocationRequest;
       const token = sessionToken;
       const status = document.getElementById('allocation-status');
@@ -5069,28 +5062,16 @@
         if (request !== allocationRequest || token !== sessionToken) return;
         if (response.status === 401) { handleSessionExpired(); return; }
         if (!response.ok) throw new Error(data.error || 'Could not load allocation history.');
-        allocationReport = {token, rows: data.rows, range};
-        applyAllocationJobFilter();
+        if (!data.rows.length) {
+          status.textContent = 'No sign-outs recorded for this period.';
+          return;
+        }
+        renderAllocationOverview(data.rows, range);
+        status.textContent = '';
+        content.classList.remove('hidden');
       } catch (error) {
         if (request === allocationRequest && token === sessionToken) status.textContent = error.message;
       }
-    }
-
-    function applyAllocationJobFilter() {
-      if (!allocationReport || allocationReport.token !== sessionToken) return;
-      const query = document.getElementById('allocation-job-filter').value.trim().toLowerCase();
-      const {rows, range} = allocationReport;
-      const matches = query ? rows.filter(row => (row.job || 'Unassigned').toLowerCase().includes(query)) : rows;
-      const content = document.getElementById('allocation-content');
-      const status = document.getElementById('allocation-status');
-      if (!matches.length) {
-        content.classList.add('hidden');
-        status.textContent = rows.length ? 'No allocations match that job number or site.' : 'No sign-outs recorded for this period.';
-        return;
-      }
-      renderAllocationOverview(matches, range);
-      status.textContent = '';
-      content.classList.remove('hidden');
     }
 
     function allocationMileage(trips, site, {from, to}) {

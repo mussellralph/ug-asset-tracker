@@ -515,7 +515,10 @@
             <p class="text-xs text-zinc-400">If a QR label is unreadable or you are working at the store desk, choose an asset from the dropdown below to sign it out or return it:</p>
 
             <div class="space-y-2.5">
-              <select id="direct-asset-select" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#C41E3A]">
+              <label class="block text-xs text-zinc-300">Search assets
+                <input id="direct-asset-search" type="search" oninput="populateDirectAssetSelect()" placeholder="Asset ID or name" class="mt-1 w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#C41E3A]" />
+              </label>
+              <select aria-label="Select asset" id="direct-asset-select" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2.5 text-xs text-white focus:outline-none focus:border-[#C41E3A]">
                 <option value="">Select an asset from register...</option>
               </select>
               <button onclick="handleDirectAssetSelect()" class="w-full py-2.5 bg-[#C41E3A] hover:bg-[#a61730] text-white font-bold rounded-lg text-xs shadow transition flex items-center justify-center gap-2">
@@ -2449,15 +2452,21 @@
       const select = document.getElementById('direct-asset-select');
       if (!select) return;
       const prev = select.value;
-      select.innerHTML = '<option value="">Select an asset from register...</option>';
-      tools.forEach(t => {
+      const query = document.getElementById('direct-asset-search').value.trim().toLowerCase();
+      const terms = query.split(/\s+/).filter(Boolean);
+      const matches = tools.filter(tool => {
+        const searchable = `${tool.id} ${tool.name}`.toLowerCase();
+        return terms.every(term => searchable.includes(term));
+      });
+      select.replaceChildren(new Option(matches.length ? 'Select an asset from register...' : 'No matching assets', ''));
+      matches.forEach(t => {
         const opt = document.createElement('option');
         opt.value = t.id;
         const stateText = t.status === 'Checked Out' ? `[OUT: ${t.currentHolder}]` : '[IN STORES]';
         opt.textContent = `${t.id} — ${t.name} ${stateText}`;
         select.appendChild(opt);
       });
-      if (prev) select.value = prev;
+      if (matches.some(tool => tool.id === prev)) select.value = prev;
     }
 
     function persistState() {

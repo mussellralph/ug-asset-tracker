@@ -848,6 +848,14 @@
           </div>
           <p id="fleet-week-range" class="text-xs text-zinc-400"></p>
           <div id="fleet-week-report" class="space-y-2 text-sm"></div>
+          <section id="fleet-week-cartrack" class="hidden space-y-2 border-t border-zinc-800 pt-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h4 class="text-sm font-semibold text-white">Cartrack mileage comparison</h4>
+              <button type="button" id="fleet-week-cartrack-load" onclick="loadFleetWeekCartrack()" class="rounded-lg bg-zinc-800 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Load Cartrack trips</button>
+            </div>
+            <p class="text-xs text-zinc-400">Vehicle totals for the selected week, based on when trips ended. Difference is Cartrack minus logged km.</p>
+            <div id="fleet-week-cartrack-rows" class="grid gap-2 sm:grid-cols-2" aria-live="polite"></div>
+          </section>
         </section>
 
         <!-- Logbook Filters -->
@@ -2660,6 +2668,7 @@
     window.handleStaffLogin = handleStaffLogin;
 
     function lockAndSwitchUser() {
+      fleetWeekCartrack = null;
       fleetCartrackStatus.clear();
       fleetCartrackRequests.clear();
       stopCamera();
@@ -5759,6 +5768,80 @@
           ${openVehicles.length ? `<ul class="mt-1 space-y-1 text-xs text-zinc-300">${openVehicles.map(vehicle => `<li>${escape(vehicle.name || vehicle.id)} · ${escape(vehicle.currentHolder || 'Unknown driver')} · ${escape(vehicle.jobRef || 'Unassigned')} · Out since ${escape(fleetReportTimestamp(vehicle.checkoutTime))}</li>`).join('')}</ul>` : '<p class="text-xs text-zinc-400">No open trips match the filters.</p>'}
         </div>`;
       picker.dataset.weekStart = monday;
+      renderFleetWeekCartrack();
+    }
+
+    let fleetWeekCartrack;
+
+    function fleetWeekCartrackContext() {
+      const week = document.getElementById('fleet-week-date').dataset.weekStart;
+      const selected = document.getElementById('fleet-filter-vehicle').value;
+      const vehicles = tools.filter(vehicle => vehicle.category === 'Fleet / Vehicle' && (selected === 'all' || vehicle.id === selected));
+      return {week, vehicles};
+    }
+
+    function renderFleetWeekCartrack() {
+      const panel = document.getElementById('fleet-week-cartrack');
+      const {week, vehicles} = fleetWeekCartrackContext();
+      panel.classList.toggle('hidden', !canViewCartrack() || !vehicles.length);
+      if (panel.classList.contains('hidden')) return;
+      const state = fleetWeekCartrack?.week === week && fleetWeekCartrack.token === sessionToken ? fleetWeekCartrack : null;
+      document.getElementById('fleet-week-cartrack-load').disabled = Boolean(state?.loading);
+      const end = shiftFleetDate(week, 6);
+      const totals = new Map();
+      for (const trip of vehicleMileageLogs) {
+        const returned = new Date(trip.returnTime);
+        if (!trip.returnTime || !Number.isFinite(returned.valueOf())) continue;
+        const date = fleetReportDate.format(returned);
+        if (date >= week && date <= end) totals.set(trip.vehicleId, (totals.get(trip.vehicleId) || 0) + (Number(trip.distanceKm) || 0));
+      }
+      const km = value => value.toLocaleString(undefined, {maximumFractionDigits: 2}) + ' km';
+      document.getElementById('fleet-week-cartrack-rows').innerHTML = vehicles.map(vehicle => {
+        const result = state?.results.get(vehicle.id);
+        const logged = totals.get(vehicle.id) || 0;
+        const available = Number.isFinite(result?.km);
+        const difference = available ? result.km - logged : null;
+        return `<div class="min-w-0 rounded-lg border border-zinc-800 p-2 text-xs">
+          <strong class="break-words text-white">${escapeJobCardHtml(vehicle.id + ' · ' + vehicle.name)}</strong>
+          <dl class="mt-1 space-y-1">
+            <div class="flex justify-between gap-2"><dt>Cartrack km</dt><dd>${available ? km(result.km) : '—'}</dd></div>
+            <div class="flex justify-between gap-2"><dt>Logged km</dt><dd>${km(logged)}</dd></div>
+            <div class="flex justify-between gap-2"><dt>Difference</dt><dd>${available ? (difference > 0 ? '+' : '') + km(difference) : '—'}</dd></div>
+          </dl>
+          <p class="mt-1 text-zinc-400">${escapeJobCardHtml(result?.error || (available ? '' : state?.loading ? 'Loading…' : 'Load Cartrack trips to compare.'))}</p>
+        </div>`;
+      }).join('');
+    }
+
+    async function loadFleetWeekCartrack() {
+      if (!canViewCartrack()) return;
+      const {week, vehicles} = fleetWeekCartrackContext();
+      const token = sessionToken;
+      const previous = fleetWeekCartrack;
+      if (previous?.loading) return;
+      const results = previous?.week === week && previous.token === token ? previous.results : new Map();
+      const state = {week, token, loading: true, results};
+      fleetWeekCartrack = state;
+      renderFleetWeekCartrack();
+      try {
+        for (const vehicle of vehicles) {
+          if (token !== sessionToken || state !== fleetWeekCartrack || fleetWeekCartrackContext().week !== week) break;
+          try {
+            const query = new URLSearchParams({vehicle: vehicle.id, week});
+            const response = await fetch('/jobcards/api/cartrack/status?' + query, {headers: {Authorization: 'Bearer ' + token}});
+            if (token !== sessionToken) break;
+            if (response.status === 401) { handleSessionExpired(); break; }
+            const result = await response.json();
+            results.set(vehicle.id, response.ok ? result : {error: result.error || 'Cartrack mileage unavailable.'});
+          } catch {
+            results.set(vehicle.id, {error: 'Cartrack mileage unavailable.'});
+          }
+          renderFleetWeekCartrack();
+        }
+      } finally {
+        state.loading = false;
+        if (token === sessionToken) renderFleetWeekCartrack();
+      }
     }
 
     function exportFleetWeek() {

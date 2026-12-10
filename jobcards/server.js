@@ -522,7 +522,50 @@ async function fetchCartrackStatus(username, password, registration) {
   return status;
 }
 
-async function handleCartrackStatus(req, res, vehicleId) {
+async function fetchCartrackWeeklyDistance(username, password, registration, start, end) {
+  const url = new URL('https://fleetapi-za.cartrack.com/rest/trips/' + encodeURIComponent(registration));
+  url.searchParams.set('start_timestamp', new Date(start).toISOString());
+  url.searchParams.set('end_timestamp', new Date(end - 1).toISOString());
+  url.searchParams.set('incl_private', 'true');
+  url.searchParams.set('limit', '250');
+  const signal = AbortSignal.timeout(15000);
+  const seen = new Set();
+  let meters = 0;
+  for (let page = 1; page <= 20; page++) {
+    url.searchParams.set('page', String(page));
+    const response = await fetch(url, {
+      headers: {Accept: 'application/json', Authorization: 'Basic ' + Buffer.from(username + ':' + password).toString('base64')},
+      redirect: 'error', signal
+    });
+    if ([401, 403, 404].includes(response.status)) throw new Error('Cartrack trip history is unavailable for this vehicle or credential.');
+    if (!response.ok) throw new Error('Cartrack could not load trip history.');
+    const payload = await response.json();
+    if (!Array.isArray(payload.data)) throw new Error('Cartrack returned an unexpected trip response.');
+    for (const trip of payload.data) {
+      if (String(trip.registration || '').toUpperCase().replace(/\s+/g, '') !== registration) continue;
+      if (!trip.end_timestamp) continue;
+      let timestamp = trip.end_timestamp.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00');
+      if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(timestamp)) timestamp += '+02:00';
+      const finished = Date.parse(timestamp);
+      if (!Number.isFinite(finished)) throw new Error('Cartrack returned an unreadable trip date.');
+      if (finished < start || finished >= end || seen.has(trip.trip_id)) continue;
+      if (trip.trip_id == null) throw new Error('Cartrack returned a trip without an ID.');
+      const odometerDistance = Number.isFinite(trip.start_odometer) && Number.isFinite(trip.end_odometer)
+        ? trip.end_odometer - trip.start_odometer : NaN;
+      const distance = trip.trip_distance ?? odometerDistance;
+      if (!Number.isFinite(distance) || distance < 0) throw new Error('Cartrack did not provide distance for every completed trip.');
+      seen.add(trip.trip_id);
+      meters += distance;
+    }
+    if (!payload.data.length || (Number.isFinite(payload.meta?.total) && page * 250 >= payload.meta.total)) {
+      if (!seen.size) await fetchCartrackStatus(username, password, registration);
+      return {km: meters / 1000};
+    }
+  }
+  throw new Error('Cartrack returned more trips than could be checked for this week.');
+}
+
+async function handleCartrackStatus(req, res, vehicleId, week = null) {
   const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
   if (!token || token.length > 256) return send(res, 401, {error: 'Sign in to view Cartrack status.'});
   try {
@@ -542,6 +585,19 @@ async function handleCartrackStatus(req, res, vehicleId) {
     const registration = String(metadata || nameRegistration || '').toUpperCase().replace(/\s+/g, '');
     if (!/^(?=.*\d)[A-Z0-9-]{3,15}$/.test(registration)) {
       return send(res, 422, {error: 'Add a registration to this fleet vehicle to check its Cartrack location.'});
+    }
+    if (week !== null) {
+      const start = Date.parse(week + 'T00:00:00+02:00');
+      const localDay = new Date(start + 7200000);
+      if (!Number.isFinite(start) || localDay.toISOString().slice(0, 10) !== week || localDay.getUTCDay() !== 1 || start > Date.now()) {
+        return send(res, 400, {error: 'Choose a week starting on Monday.'});
+      }
+      try {
+        const distance = await fetchCartrackWeeklyDistance(username, password, registration, start, start + 7 * 86400000);
+        return send(res, 200, distance);
+      } catch (error) {
+        return send(res, 502, {error: error.message.startsWith('Cartrack ') ? error.message : 'Could not reach Cartrack trip history.'});
+      }
     }
     for (const [key, entry] of cartrackCache) {
       if (Date.now() >= entry.expires) cartrackCache.delete(key);
@@ -615,7 +671,8 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && req.url.split('?')[0] === '/cartrack/status') {
     const vehicleId = new URL(req.url, 'http://localhost').searchParams.get('vehicle') || 'UG-VEH-104';
     if (vehicleId.length > 100) return send(res, 400, {error: 'Invalid vehicle ID.'});
-    return handleCartrackStatus(req, res, vehicleId);
+    const week = new URL(req.url, 'http://localhost').searchParams.get('week');
+    return handleCartrackStatus(req, res, vehicleId, week);
   }
   if (req.method === 'GET' && req.url === '/history') return handleHistory(req, res);
   if (req.method === 'GET') {

@@ -1698,8 +1698,8 @@
             <input type="text" id="checkout-job" required placeholder="e.g., JOB-4082 - Umhlanga Commercial Install" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#C41E3A]" />
           </div>
 
-          <div>
-            <label class="block text-xs font-medium text-zinc-300 mb-1">
+          <div id="checkout-duration-field">
+            <label for="checkout-duration-days" class="block text-xs font-medium text-zinc-300 mb-1">
               Expected Return Duration <span class="text-[#C41E3A]">*</span>
             </label>
             <select id="checkout-duration-days" required class="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#C41E3A]">
@@ -4746,6 +4746,12 @@
       const startOdoInput = document.getElementById('vehicle-start-odo');
       const endOdoInput = document.getElementById('vehicle-end-odo');
 
+      const duration = document.getElementById('checkout-duration-days');
+      const showDuration = mode === 'checkout' && !isVehicle;
+      document.getElementById('checkout-duration-field').classList.toggle('hidden', !showDuration);
+      duration.disabled = !showDuration;
+      duration.required = showDuration;
+
       if (mode === 'checkout') {
         btnOut.className = "py-2 text-xs font-bold rounded-lg text-white bg-[#C41E3A] transition";
         btnRet.className = "py-2 text-xs font-semibold rounded-lg text-zinc-400 hover:text-white transition";
@@ -4804,8 +4810,11 @@
       if (currentModalMode === 'checkout') {
         const employee = document.getElementById('checkout-employee').value || (currentUser ? currentUser.name : 'Technician');
         const job = document.getElementById('checkout-job').value.trim();
-        const durationDays = parseInt(document.getElementById('checkout-duration-days').value || '3', 10);
-        const expectedReturnTimestamp = new Date(Date.now() + durationDays * 24 * 3600 * 1000).toISOString();
+        const durationDays = isVehicle ? 0 : parseInt(document.getElementById('checkout-duration-days').value || '3', 10);
+        const dispatchTime = new Date();
+        const expectedReturnTimestamp = isVehicle
+          ? new Date(fleetReportDate.format(dispatchTime) + 'T23:59:59.999+02:00').toISOString()
+          : new Date(dispatchTime.getTime() + durationDays * 24 * 3600 * 1000).toISOString();
 
         let updatedOdo = tools[targetIndex].currentOdometer || 0;
         let tripType = null;

@@ -639,7 +639,11 @@
               <span class="text-xs text-zinc-300">Total logged mileage</span>
               <strong id="allocation-mileage" class="text-sm text-emerald-300">0 km</strong>
             </div>
-            <ul id="allocation-entries" class="mt-2 max-h-60 overflow-y-auto divide-y divide-zinc-800"></ul>
+            <div class="mt-3 grid grid-cols-2 gap-1 rounded-lg bg-zinc-900 p-1" role="group" aria-label="Allocation type">
+              <button id="allocation-other-tab" type="button" aria-pressed="true" aria-controls="allocation-entries" class="rounded-md px-2 py-2 text-xs font-semibold text-zinc-300 aria-pressed:bg-zinc-700 aria-pressed:text-white">Other allocations</button>
+              <button id="allocation-vehicle-tab" type="button" aria-pressed="false" aria-controls="allocation-entries" class="rounded-md px-2 py-2 text-xs font-semibold text-zinc-300 aria-pressed:bg-zinc-700 aria-pressed:text-white">Vehicles</button>
+            </div>
+            <ul aria-label="Other allocations" id="allocation-entries" class="mt-2 max-h-60 overflow-y-auto divide-y divide-zinc-800"></ul>
           </div>
         </div>
       </section>
@@ -5130,15 +5134,43 @@
       legend.replaceChildren();
       const controls = [];
       const segments = [];
+      const otherTab = document.getElementById('allocation-other-tab');
+      const vehicleTab = document.getElementById('allocation-vehicle-tab');
+      const entries = document.getElementById('allocation-entries');
+      const vehicleIds = new Set([
+        ...tools.filter(asset => asset.category === 'Fleet / Vehicle').map(asset => asset.id),
+        ...vehicleMileageLogs.map(trip => trip.vehicleId)
+      ].filter(Boolean).map(id => id.toUpperCase()));
+      const isVehicle = row => {
+        const id = String(row.asset_id || '').trim().toUpperCase();
+        return vehicleIds.has(id) || id.startsWith('UG-VEH-');
+      };
+      let showVehicles = vehicleTab.getAttribute('aria-pressed') === 'true';
+      let selectedGroup;
+      function renderEntries() {
+        const vehicles = selectedGroup.rows.filter(isVehicle);
+        const other = selectedGroup.rows.filter(row => !isVehicle(row));
+        otherTab.textContent = 'Other allocations (' + other.length + ')';
+        vehicleTab.textContent = 'Vehicles (' + vehicles.length + ')';
+        otherTab.setAttribute('aria-pressed', !showVehicles);
+        vehicleTab.setAttribute('aria-pressed', showVehicles);
+        entries.setAttribute('aria-label', showVehicles ? 'Vehicle allocations' : 'Other allocations');
+        const visibleRows = showVehicles ? vehicles : other;
+        entries.innerHTML = visibleRows.length ? visibleRows.map(row => `<li class="py-2 text-xs break-words"><strong class="text-white">${escapeJobCardHtml([row.asset_id, row.asset].filter(Boolean).join(' · ') || 'Asset')}</strong><div class="text-zinc-400">${escapeJobCardHtml(row.assignee || 'Unassigned')} · ${escapeJobCardHtml(fleetReportTimestamp(row.allocated_at))}</div></li>`).join('')
+          : '<li class="py-2 text-xs text-zinc-400">' + (showVehicles ? 'No vehicle allocations' : 'No other allocations') + ' for this job or site.</li>';
+      }
+      otherTab.onclick = () => { showVehicles = false; renderEntries(); };
+      vehicleTab.onclick = () => { showVehicles = true; renderEntries(); };
       function select(index) {
         const group = ranked[index];
+        selectedGroup = group;
         controls.forEach((button, i) => button.setAttribute('aria-pressed', i === index));
         segments.forEach((segment, i) => segment.setAttribute('opacity', i === index ? '1' : '.65'));
         document.getElementById('allocation-selected').textContent = group.name;
         document.getElementById('allocation-share').textContent = `${group.rows.length} of ${rows.length} allocations · ${Math.round(group.rows.length / rows.length * 100)}%`;
         const km = allocationMileage(vehicleMileageLogs, group.name.toLowerCase(), range);
         document.getElementById('allocation-mileage').textContent = km.toLocaleString() + ' km';
-        document.getElementById('allocation-entries').innerHTML = group.rows.map(row => `<li class="py-2 text-xs break-words"><strong class="text-white">${escapeJobCardHtml([row.asset_id, row.asset].filter(Boolean).join(' · ') || 'Asset')}</strong><div class="text-zinc-400">${escapeJobCardHtml(row.assignee || 'Unassigned')} · ${escapeJobCardHtml(fleetReportTimestamp(row.allocated_at))}</div></li>`).join('');
+        renderEntries();
       }
       let offset = 0;
       ranked.forEach((group, i) => {
@@ -5160,6 +5192,7 @@
         legend.append(button);
         controls.push(button);
       });
+      showVehicles = ranked[0].rows.every(isVehicle) || showVehicles;
       select(0);
     }
 

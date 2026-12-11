@@ -644,7 +644,17 @@
         </div>
       </section>
       <section id="dashboard-fleet-tracking" class="hidden rounded-2xl border border-zinc-800 bg-[#18181B] p-4 space-y-3">
-        <h3 class="font-bold text-white">Fleet tracking</h3>
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h3 class="font-bold text-white">Fleet tracking and mileage</h3>
+            <p class="text-xs text-zinc-400">Live vehicle status and Cartrack minus logged km for the selected week.</p>
+            <p id="dashboard-fleet-week-range" class="text-xs text-zinc-400"></p>
+          </div>
+          <label class="text-xs text-zinc-300">Week containing
+            <input id="dashboard-fleet-week-date" type="date" onchange="document.getElementById('fleet-week-date').value = this.value; renderFleetAndMileageView()" class="jobcard-input jobcard-date" />
+          </label>
+          <button type="button" id="dashboard-cartrack-load" onclick="loadFleetWeekCartrack(true)" class="rounded-lg bg-zinc-800 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Load Cartrack trips</button>
+        </div>
         <div id="dashboard-tracking-vehicles" class="grid gap-2 sm:grid-cols-2"></div>
       </section>
       <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -5159,7 +5169,10 @@
       document.getElementById('dashboard-fleet-tracking').classList.toggle('hidden', !showTracking);
       document.getElementById('dashboard-tracking-vehicles').innerHTML = showTracking
         ? trackingVehicles.map(vehicle => cartrackPanel(vehicle, true)).join('') : '';
-      if (showTracking) renderFleetCartrackStatus();
+      if (showTracking) {
+        renderFleetCartrackStatus();
+        renderFleetWeekCartrack();
+      }
       const container = document.getElementById('active-checkouts-container');
       if (!container) return;
 
@@ -5410,6 +5423,7 @@
         ${dashboard ? `<p class="text-zinc-400">${state}</p>` : ''}
         <p data-cartrack-result class="mt-1 break-words text-zinc-300" aria-live="polite"></p>
         <a data-cartrack-map hidden target="_blank" rel="noopener noreferrer" class="mt-2 text-sky-300 underline">Open in Maps</a>
+        ${dashboard ? '<div data-cartrack-mileage class="mt-2 border-t border-zinc-800 pt-2"></div>' : ''}
       </section>`;
     }
 
@@ -5782,9 +5796,9 @@
 
     let fleetWeekCartrack;
 
-    function fleetWeekCartrackContext() {
+    function fleetWeekCartrackContext(dashboard = false) {
       const week = document.getElementById('fleet-week-date').dataset.weekStart;
-      const selected = document.getElementById('fleet-filter-vehicle').value;
+      const selected = dashboard ? 'all' : document.getElementById('fleet-filter-vehicle').value;
       const vehicles = tools.filter(vehicle => vehicle.category === 'Fleet / Vehicle' && (selected === 'all' || vehicle.id === selected));
       return {week, vehicles};
     }
@@ -5793,9 +5807,13 @@
       const panel = document.getElementById('fleet-week-cartrack');
       const {week, vehicles} = fleetWeekCartrackContext();
       panel.classList.toggle('hidden', !canViewCartrack() || !vehicles.length);
-      if (panel.classList.contains('hidden')) return;
+      if (!canViewCartrack() || !week) return;
+      const picker = document.getElementById('fleet-week-date');
+      document.getElementById('dashboard-fleet-week-date').value = picker.value;
+      document.getElementById('dashboard-fleet-week-range').textContent = document.getElementById('fleet-week-range').textContent;
       const state = fleetWeekCartrack?.week === week && fleetWeekCartrack.token === sessionToken ? fleetWeekCartrack : null;
       document.getElementById('fleet-week-cartrack-load').disabled = Boolean(state?.loading);
+      document.getElementById('dashboard-cartrack-load').disabled = Boolean(state?.loading);
       const end = shiftFleetDate(week, 6);
       const totals = new Map();
       for (const trip of vehicleMileageLogs) {
@@ -5805,26 +5823,32 @@
         if (date >= week && date <= end) totals.set(trip.vehicleId, (totals.get(trip.vehicleId) || 0) + (Number(trip.distanceKm) || 0));
       }
       const km = value => value.toLocaleString(undefined, {maximumFractionDigits: 2}) + ' km';
-      document.getElementById('fleet-week-cartrack-rows').innerHTML = vehicles.map(vehicle => {
-        const result = state?.results.get(vehicle.id);
-        const logged = totals.get(vehicle.id) || 0;
+      const comparison = vehicleId => {
+        const result = state?.results.get(vehicleId);
+        const logged = totals.get(vehicleId) || 0;
         const available = Number.isFinite(result?.km);
         const difference = available ? result.km - logged : null;
-        return `<div class="min-w-0 rounded-lg border border-zinc-800 p-2 text-xs">
-          <strong class="break-words text-white">${escapeJobCardHtml(vehicle.id + ' · ' + vehicle.name)}</strong>
-          <dl class="mt-1 space-y-1">
+        return `<dl class="mt-1 space-y-1">
             <div class="flex justify-between gap-2"><dt>Cartrack km</dt><dd>${available ? km(result.km) : '—'}</dd></div>
             <div class="flex justify-between gap-2"><dt>Logged km</dt><dd>${km(logged)}</dd></div>
             <div class="flex justify-between gap-2"><dt>Difference</dt><dd>${available ? (difference > 0 ? '+' : '') + km(difference) : '—'}</dd></div>
           </dl>
           <p class="mt-1 text-zinc-400">${escapeJobCardHtml(result?.error || (available ? '' : state?.loading ? 'Loading…' : 'Load Cartrack trips to compare.'))}</p>
-        </div>`;
-      }).join('');
+        `;
+      };
+      document.getElementById('fleet-week-cartrack-rows').innerHTML = vehicles.map(vehicle => `
+        <div class="min-w-0 rounded-lg border border-zinc-800 p-2 text-xs">
+          <strong class="break-words text-white">${escapeJobCardHtml(vehicle.id + ' · ' + vehicle.name)}</strong>
+          ${comparison(vehicle.id)}
+        </div>`).join('');
+      for (const target of document.querySelectorAll('#dashboard-tracking-vehicles [data-cartrack-mileage]')) {
+        target.innerHTML = comparison(target.closest('[data-cartrack-vehicle]').dataset.cartrackVehicle);
+      }
     }
 
-    async function loadFleetWeekCartrack() {
+    async function loadFleetWeekCartrack(dashboard = false) {
       if (!canViewCartrack()) return;
-      const {week, vehicles} = fleetWeekCartrackContext();
+      const {week, vehicles} = fleetWeekCartrackContext(dashboard);
       const token = sessionToken;
       const previous = fleetWeekCartrack;
       if (previous?.loading) return;

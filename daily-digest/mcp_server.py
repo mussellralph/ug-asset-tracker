@@ -83,7 +83,7 @@ def build_server():
         os.environ["UG_MCP_ALLOWED_CLIENT"], os.environ["UG_MCP_ALLOWED_SUBJECT"],
     )
     server = FastMCP(
-        "UG Tracker Reports", host="127.0.0.1", port=8765,
+        "UG Tracker Reports", host=os.environ.get("UG_MCP_BIND_HOST", "127.0.0.1"), port=8765,
         stateless_http=True, json_response=True, token_verifier=verifier,
         auth=AuthSettings(issuer_url=AnyHttpUrl(issuer), resource_server_url=AnyHttpUrl(resource),
                           required_scopes=[SCOPE]),
@@ -99,3 +99,4 @@ def build_server():
 
 if __name__ == "__main__":
     build_server().run(transport="streamable-http")
+

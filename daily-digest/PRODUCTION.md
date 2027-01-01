@@ -1,0 +1,32 @@
+# Production MCP rollout for Max
+
+Review only. Production deployment has not been verified. Proposed endpoint: https://mcp.ultimate-group.app/mcp. Confirm the hostname is available and the tunnel route is absent before provisioning it. Keep the staging endpoint, OAuth realm, database and credentials separate.
+
+## Approval 1 — Report access and infrastructure
+
+- Approve the sole report recipient, Russell's verified ChatGPT account, and the report fields. The tool returns asset, holder and job/site details plus counts, logged mileage and the snapshot timestamp. No staff credential fields, free-text notes or write tools. Cartrack GPS is outside the data source.
+- Approve a separate TrueNAS service named ug-mcp-prod from a reviewed immutable image digest. Keep PostgreSQL private. If a dedicated host is used, require verified TLS to PostgreSQL. Run non-root with limited capabilities and keep the database and introspection credentials in the deployment's secret store. Reuse neither staging OAuth credentials nor the portal PIN.
+- Approve the proposed dedicated HTTPS hostname and route. Route only /mcp and the OAuth protected-resource metadata path to that service. Keep existing routes unchanged. Use a production Keycloak issuer whose OAuth endpoints are reachable over HTTPS. Keep its administration surface private.
+
+## Approval 2 — Provision read-only database access and OAuth
+
+1. Inspect production for existing ug_digest objects and roles before any change. Confirm the live schema and PostgreSQL version match install.sql. Take a backup and record the existing grants. Apply install.sql once with the database owner after approval. It creates the reporting views and a NOLOGIN group role. Create ug_mcp_prod as a separate LOGIN with membership only in ug_digest_reader. Provision its password through a private prompt or secret store. Verify the login is not a superuser, does not own report objects and has no inherited application roles.
+2. As ug_mcp_prod, run verify-report-role.sql. It must report three readable views, no writes on them, no direct access to public app tables and no ability to create objects in the reporting or public schema. If there are effective privileges via PUBLIC or another membership, stop and review. Avoid broad privilege changes to the live app. Verify connection failure is reported as unavailable rather than zero.
+3. Create a production realm or equivalent isolated policy, a dedicated non-admin reporting identity, a public Authorization Code + PKCE client max-ug-tracker-prod, and a confidential introspection client ug-mcp-prod-introspection with interactive flows and service accounts disabled. Disable direct grants and wildcard redirects. Copy the exact Redirect URL shown for the production plugin in ChatGPT. The staging value was https://chatgpt.com/connector_platform_oauth_redirect, but confirm the production value before saving it. Bootstrap the plugin with discovery-only settings if needed to obtain the callback. Enable token refresh support and grant offline access only to the approved reporting connection.
+4. Add the ugtracker.report.read scope to the production client and turn on Include in token scope. Use separate Audience mappers for the exact production resource URL and the introspection client ID. Include both in the access token and token introspection. Require active, unexpired tokens with the exact issuer, resource audience, client ID, subject and scope. Confirm the approved identity's subject from Keycloak and configure it directly. Keep anonymous requests denied and never expose token contents in logs.
+5. Configure UG_MCP_RESOURCE, UG_MCP_ISSUER, UG_MCP_INTROSPECTION_URL, UG_MCP_INTROSPECTION_CLIENT, UG_MCP_INTROSPECTION_SECRET, UG_MCP_ALLOWED_CLIENT and UG_MCP_ALLOWED_SUBJECT in the worker. Point libpq only at the production report login. Validate from the worker container first. Send a fake token to introspection and require inactive. Check that absent, expired, revoked or wrong-scope, wrong-audience, wrong-issuer, wrong-client and wrong-subject tokens cannot invoke the API. Avoid logging tokens or secrets.
+
+## Approval 3 — Verify behavior before scheduling
+
+- Connect the private production plugin in Russell's workspace with one initial Keycloak authorization. Confirm the only tool is get_daily_operations_report. Verify the existing staff sign-in still works.
+- Verify a pre-cutoff call returns the cutoff message. After 17:00 Africa/Johannesburg, compare one authorized report with production records for that exact date. Confirm activity runs from local midnight up to 17:00, current allocations reflect the snapshot timestamp, overdue vehicles and tools are separate, and carry-in mileage is whole-trip. Missing log records or outages should show unavailable. Verify late arrivals and a zero-activity day separately.
+- Let the initial access token expire, then run a one-time test from Max. Require actual MCP output and, if available, a matching Keycloak refresh success event and worker request. Any login, PIN or confirmation prompt fails the unattended test. Confirm the staging plugin cannot access the production audience. Only then approve a daily 17:00 SAST schedule using the production plugin. Keep the retired browser/PIN schedule disabled.
+- Revoke the test OAuth session and verify rejection before the daily schedule is approved. Restore only the separately approved reporting grant and verify one run. Enable short-retention token refresh event logging in the production reporting realm for the pilot.
+
+## Rollback
+
+Disable or pause the new schedule, remove only the new MCP tunnel route, stop ug-mcp-prod, and revoke its OAuth grant and database login. Retain audit records according to policy. Remove the dedicated reporting views or roles only after checking dependencies. The tracker app and its PIN, databases, job-card shares, and Cloudflare hostname do not need changes to roll back the worker.
+
+## Evidence and open checks
+
+Max reported staging retrieval on 31 December at 17:00:04 SAST and on 1 January at 18:08:25 SAST without another login or PIN. That is staged retrieval evidence. A matching Keycloak refresh event was not independently verified. The draft is not deployed to production, and repository state alone cannot establish what is running on TrueNAS. Confirm the intended production origin, issuer, recipient and exact OAuth callback in the approved deployment session.
